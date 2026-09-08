@@ -484,3 +484,11 @@ func (w *webview) Bind(name string, f interface{}) error {
 
 	return nil
 }
+
+// Chromium exposes the embedded WebView2 browser so the host application can
+// call runtime interfaces this package does not wrap. It returns nil when the
+// webview is not backed by the Chromium browser.
+func (w *webview) Chromium() *edge.Chromium {
+	chromium, _ := w.browser.(*edge.Chromium)
+	return chromium
+}
