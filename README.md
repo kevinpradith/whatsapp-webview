@@ -111,7 +111,7 @@ Running `go mod vendor` deletes both. Restore them from Git if that happens.
 
 `web/injected.js` is evaluated by the host on every document, before the page scripts run. Host evaluated scripts are not subject to the Content Security Policy of WhatsApp Web, which is what makes it possible to load a document library at all.
 
-Do not disturb is handled here as well. Windows silences its own toasts, but WhatsApp Web rings through an audio element of its own that the system never sees, so the script drops any sound the page starts on its own while `SHQueryUserNotificationState` reports anything other than `QUNS_ACCEPTS_NOTIFICATIONS`. Sound the user starts, a voice note for instance, always plays. A call ringtone counts as page started, so it is silent under do not disturb too.
+Do not disturb is handled here as well. Windows silences its own toasts, but WhatsApp Web rings through an audio element of its own that the system never sees, so the script drops any sound the page starts on its own while the active do not disturb profile is anything other than `Unrestricted`. Sound the user starts, a voice note for instance, always plays. A call ringtone counts as page started, so it is silent under do not disturb too.
 
 The script only reads and drives the WhatsApp Web DOM, since WhatsApp Web exposes no API. A redesign upstream can therefore break either feature. Every entry point fails silently and leaves the normal behaviour in place, so a broken selector costs a gesture, not a message.
 

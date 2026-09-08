@@ -1,10 +1,12 @@
 package main
 
 import (
+	"bytes"
 	_ "embed"
 	"log"
 	"os"
 	"path/filepath"
+	"strings"
 	"syscall"
 	"unsafe"
 
@@ -28,7 +30,6 @@ var (
 	procFindWindow  = user32.NewProc("FindWindowW")
 	procSetFgWindow = user32.NewProc("SetForegroundWindow")
 	procShowNormal  = user32.NewProc("ShowWindow")
-	procQueryNotify = shell32.NewProc("SHQueryUserNotificationState")
 	procDwmSetAttr  = dwmapi.NewProc("DwmSetWindowAttribute")
 )
 
@@ -121,20 +122,61 @@ func notificationIconPath(userDataDir string) string {
 	return path
 }
 
-// qunsAcceptsNotifications is the one QUERY_USER_NOTIFICATION_STATE value that
-// means the machine is free to interrupt. Do not disturb, presentation mode and
-// a full screen application all report something else.
-const qunsAcceptsNotifications = 5
+// Windows 11 keeps the do not disturb state in the cloud store, not in
+// SHQueryUserNotificationState, which keeps answering QUNS_ACCEPTS_NOTIFICATIONS
+// while do not disturb is on. The active profile sits as UTF-16 text inside a
+// binary value: Unrestricted while notifications may arrive, PriorityOnly or
+// AlarmsOnly while the machine wants quiet. The entry carries a store id prefix
+// that differs per machine, so the entries are enumerated rather than named.
+const (
+	quietHoursStore = `SOFTWARE\Microsoft\Windows\CurrentVersion\CloudStore\Store\DefaultAccount\Current`
+	quietHoursEntry = "windows.data.donotdisturb.quiethourssettings"
+)
 
 // notificationsAllowed reports whether Windows currently wants to be disturbed.
-// An API failure counts as yes, so a notification is never lost to a bad call.
+// Anything unreadable counts as yes, so a notification is never lost to a
+// registry layout that moved.
 func notificationsAllowed() bool {
-	var state int32
-	hr, _, _ := procQueryNotify.Call(uintptr(unsafe.Pointer(&state)))
-	if hr != 0 {
+	var store windows.Handle
+	if windows.RegOpenKeyEx(windows.HKEY_CURRENT_USER, windows.StringToUTF16Ptr(quietHoursStore), 0, windows.KEY_READ, &store) != nil {
 		return true
 	}
-	return state == qunsAcceptsNotifications
+	defer windows.RegCloseKey(store)
+
+	for index := uint32(0); ; index++ {
+		name := make([]uint16, 256)
+		size := uint32(len(name))
+		if windows.RegEnumKeyEx(store, index, &name[0], &size, nil, nil, nil, nil) != nil {
+			return true
+		}
+		entry := windows.UTF16ToString(name[:size])
+		if !strings.HasSuffix(entry, quietHoursEntry) {
+			continue
+		}
+		text := string(bytes.ReplaceAll(quietHoursData(entry), []byte{0}, nil))
+		if !strings.Contains(text, "QuietHoursProfile.") {
+			continue
+		}
+		return strings.Contains(text, "QuietHoursProfile.Unrestricted")
+	}
+}
+
+// quietHoursData reads the profile blob out of one cloud store entry. The store
+// nests a subkey of the bare entry name under the prefixed one.
+func quietHoursData(entry string) []byte {
+	var key windows.Handle
+	path := quietHoursStore + `\` + entry + `\` + quietHoursEntry
+	if windows.RegOpenKeyEx(windows.HKEY_CURRENT_USER, windows.StringToUTF16Ptr(path), 0, windows.KEY_QUERY_VALUE, &key) != nil {
+		return nil
+	}
+	defer windows.RegCloseKey(key)
+
+	buf := make([]byte, 512)
+	size := uint32(len(buf))
+	if windows.RegQueryValueEx(key, windows.StringToUTF16Ptr("Data"), nil, nil, &buf[0], &size) != nil {
+		return nil
+	}
+	return buf[:size]
 }
 
 func showNativeNotification(title, message, iconPath string) {
