@@ -31,7 +31,9 @@ const (
 	wmLButtonUp   = 0x0202
 	wmRButtonUp   = 0x0205
 	wmTrayIcon    = 0x0400 + 1 // WM_APP + 1
+	sizeRestored  = 0
 	sizeMinimized = 1
+	sizeMaximized = 2
 
 	swHide    = 0
 	swShow    = 5
@@ -158,17 +160,22 @@ func showTrayMenu(hwnd uintptr) {
 	}
 }
 
-// trayWndProc subclasses the window created by go-webview2 so closing or
-// minimizing hides to the tray instead of quitting.
+// trayWndProc subclasses the window created by go-webview2 so closing hides to
+// the tray instead of quitting.
 func trayWndProc(hwnd, msg, wp, lp uintptr) uintptr {
 	switch msg {
 	case wmClose:
 		hideToTray(hwnd)
 		return 0
 	case wmSize:
-		if wp == sizeMinimized {
-			hideToTray(hwnd)
-			return 0
+		// A minimize stays a minimize: the taskbar button has to remain, so
+		// only the memory target follows the window state. Hiding is what the
+		// close button and the tray menu are for.
+		switch wp {
+		case sizeMinimized:
+			setMemoryUsageTargetLevel(edge.COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_LOW)
+		case sizeRestored, sizeMaximized:
+			setMemoryUsageTargetLevel(edge.COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_NORMAL)
 		}
 	case wmTrayIcon:
 		switch lp & 0xffff {

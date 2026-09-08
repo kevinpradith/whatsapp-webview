@@ -7,7 +7,7 @@ Forked from [Adytm404/whatsapp-web.view](https://github.com/Adytm404/whatsapp-we
 ## Features
 
 - Native WebView2 window rather than a bundled Chromium.
-- System tray: closing or minimizing the window hides it, the app keeps running and keeps receiving messages.
+- System tray: closing the window hides it to the tray, the app keeps running and keeps receiving messages. Minimizing behaves normally and keeps the taskbar button.
 - Windows toast notifications for incoming messages.
 - Swipe to reply: drag a message to the right, or swipe two fingers across it on a touchpad, to open the reply composer.
 - Documents open in the app: spreadsheets and Word files render in an overlay instead of downloading. Rendering is local, the file is never uploaded.
@@ -42,7 +42,7 @@ Run `WhatsApp.exe`, scan the QR code, and allow camera and microphone access whe
 | Action | Result |
 | --- | --- |
 | Close the window | Hides to the tray, the app keeps running |
-| Minimize the window | Hides to the tray |
+| Minimize the window | Stays on the taskbar, memory target drops |
 | Left click the tray icon | Restores the window |
 | Right click the tray icon | Menu with open and quit |
 | Run the executable again | Restores the running instance |
