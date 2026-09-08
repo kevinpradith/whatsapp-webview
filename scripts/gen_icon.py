@@ -1,3 +1,14 @@
+"""Generate icon.ico, the application icon, in the repository root.
+
+Run from anywhere:
+
+    python3 scripts/gen_icon.py
+
+Regenerate rsrc.syso afterwards, otherwise the executable keeps the old
+icon: the .syso carries a compiled copy of this file.
+"""
+
+import os
 import struct
 
 def make_whatsapp_icon():
@@ -46,7 +57,8 @@ def make_whatsapp_icon():
     # biSize, biWidth, biHeight (x2 for ICO), biPlanes, biBitCount, biCompression, biSizeImage, biXPelsPerMeter, biYPelsPerMeter, biClrUsed, biClrImportant
     bih = struct.pack('<IIIHHIIIIII', 40, width, height * 2, 1, 32, 0, len(xor_mask), 0, 0, 0, 0)
 
-    with open('icon.ico', 'wb') as f:
+    repo_root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    with open(os.path.join(repo_root, 'icon.ico'), 'wb') as f:
         f.write(icondir + direntry + bih + xor_mask + and_mask)
 
 make_whatsapp_icon()

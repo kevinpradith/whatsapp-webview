@@ -1,6 +1,7 @@
 package main
 
 import (
+	_ "embed"
 	"log"
 	"os"
 	"path/filepath"
@@ -11,6 +12,13 @@ import (
 	"github.com/jchv/go-webview2"
 	"golang.org/x/sys/windows"
 )
+
+// iconFile is the same icon the executable carries as a Windows resource.
+// Toast notifications can only reference an icon by path, so it is written
+// next to the profile at startup and the executable stays a single file.
+//
+//go:embed icon.ico
+var iconFile []byte
 
 var (
 	kernel32        = windows.NewLazySystemDLL("kernel32.dll")
@@ -102,6 +110,16 @@ func getUserDataDir() string {
 	return dir
 }
 
+// notificationIconPath materializes the embedded icon and returns its path.
+// An empty result is fine: toasts then fall back to the default icon.
+func notificationIconPath(userDataDir string) string {
+	path := filepath.Join(filepath.Dir(userDataDir), "icon.ico")
+	if err := os.WriteFile(path, iconFile, 0644); err != nil {
+		return ""
+	}
+	return path
+}
+
 func showNativeNotification(title, message, iconPath string) {
 	notification := toast.Notification{
 		AppID:   "WhatsApp Desktop",
@@ -118,8 +136,7 @@ func main() {
 		os.Exit(0)
 	}
 	userDataDir := getUserDataDir()
-	executablePath, _ := os.Executable()
-	iconFullPath := filepath.Join(filepath.Dir(executablePath), "icon.ico")
+	iconFullPath := notificationIconPath(userDataDir)
 
 	opts := webview2.WebViewOptions{
 		Window:    nil,

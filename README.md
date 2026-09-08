@@ -24,7 +24,14 @@ Forked from [Adytm404/whatsapp-web.view](https://github.com/Adytm404/whatsapp-we
 
 ## Install
 
-No release binaries are published for this fork yet. Build from source with the steps below, or take the upstream release if the extra features are not needed.
+Download `WhatsApp.exe` from the [latest release](https://github.com/kevinpradith/whatsapp-web.view/releases/latest) and run it. Nothing is installed and nothing is written outside the profile directory described below.
+
+Every release also ships `WhatsApp.exe.sha256`, so the download can be verified:
+
+```powershell
+(Get-FileHash WhatsApp.exe -Algorithm SHA256).Hash.ToLower()
+Get-Content WhatsApp.exe.sha256
+```
 
 ## Usage
 
@@ -57,7 +64,9 @@ GOOS=windows GOARCH=amd64 CGO_ENABLED=0 \
   go build -ldflags="-H windowsgui -s -w" -o WhatsApp.exe .
 ```
 
-`-H windowsgui` suppresses the console window, `-s -w` strips the symbol table and DWARF data. The icon and application manifest are compiled in through the committed `rsrc.syso`; regenerate it only if `icon.ico`, `app.manifest`, or `resource.rc` change.
+`-H windowsgui` suppresses the console window, `-s -w` strips the symbol table and DWARF data. The icon and the application manifest are compiled in through the committed `rsrc.syso`, so regenerate that file only when `icon.ico`, `app.manifest`, or `resource.rc` change. The icon itself is produced by `scripts/gen_icon.py`.
+
+The result is a single self-contained executable: it needs no files beside it and writes only to its own profile directory.
 
 ## Session data
 
@@ -75,9 +84,10 @@ Deleting that folder signs the session out and requires a new QR scan. Closing t
 | --- | --- |
 | `main.go` | Window creation, dark frame, session profile, notification bridge |
 | `tray.go` | Tray icon, window procedure subclass, WebView2 memory usage target |
+| `icon.ico` | Application icon, embedded twice: as a Windows resource and through `go:embed` for toasts |
 | `app.manifest` | DPI awareness and common controls manifest |
 | `resource.rc`, `rsrc.syso` | Icon and manifest resources compiled into the executable |
-| `gen_icon.py` | Regenerates `icon.ico` from a source image |
+| `scripts/gen_icon.py` | Regenerates `icon.ico`, the only source that icon has |
 | `vendor/` | Vendored dependencies, including two local patches described below |
 
 ## Local vendor patches
