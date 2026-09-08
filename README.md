@@ -8,7 +8,7 @@ Forked from [Adytm404/whatsapp-web.view](https://github.com/Adytm404/whatsapp-we
 
 - Native WebView2 window rather than a bundled Chromium.
 - System tray: closing the window hides it to the tray, the app keeps running and keeps receiving messages. Minimizing behaves normally and keeps the taskbar button.
-- Windows toast notifications for incoming messages.
+- Windows toast notifications for incoming messages, silent while Windows is in do not disturb.
 - Swipe to reply: drag a message to the right, or swipe two fingers across it on a touchpad, to open the reply composer.
 - Documents open in the app: spreadsheets and Word files render in an overlay instead of downloading. Rendering is local, the file is never uploaded.
 - Camera and microphone permission for WhatsApp voice and video calls.
@@ -48,6 +48,7 @@ Run `WhatsApp.exe`, scan the QR code, and allow camera and microphone access whe
 | Run the executable again | Restores the running instance |
 | Drag a message right, or two-finger swipe it | Replies to that message |
 | Click an `.xlsx`, `.xls`, `.csv` or `.docx` attachment | Opens it in an overlay, `Esc` closes it |
+| Turn on Windows do not disturb | Incoming messages arrive without a sound |
 
 Quitting is only available from the tray menu, which is what keeps notifications arriving after the window is closed.
 
@@ -109,6 +110,8 @@ Running `go mod vendor` deletes both. Restore them from Git if that happens.
 ## Injected page script
 
 `web/injected.js` is evaluated by the host on every document, before the page scripts run. Host evaluated scripts are not subject to the Content Security Policy of WhatsApp Web, which is what makes it possible to load a document library at all.
+
+Do not disturb is handled here as well. Windows silences its own toasts, but WhatsApp Web rings through an audio element of its own that the system never sees, so the script drops any sound the page starts on its own while `SHQueryUserNotificationState` reports anything other than `QUNS_ACCEPTS_NOTIFICATIONS`. Sound the user starts, a voice note for instance, always plays. A call ringtone counts as page started, so it is silent under do not disturb too.
 
 The script only reads and drives the WhatsApp Web DOM, since WhatsApp Web exposes no API. A redesign upstream can therefore break either feature. Every entry point fails silently and leaves the normal behaviour in place, so a broken selector costs a gesture, not a message.
 

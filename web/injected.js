@@ -3,6 +3,7 @@
 //   1. dragging or two-finger swiping a message sideways starts a reply
 //   2. spreadsheets and Word documents open in an overlay instead of
 //      downloading, rendered locally by SheetJS and mammoth
+//   3. the page keeps quiet while Windows is in do not disturb
 //
 // Everything here talks to the page through its own DOM, so WhatsApp Web
 // redesigns can break it. Every entry point fails silently and leaves the
@@ -16,6 +17,31 @@
 	var MENU_ICON = '[data-icon*="context"], [data-icon*="chevron"], [data-icon*="menu"]';
 	var SWIPE_DISTANCE = 60;
 	var SWIPE_SLACK = 40;
+
+	// --------------------------------------------------------- quiet hours
+
+	// WhatsApp Web rings through its own audio element, which Windows never
+	// sees, so do not disturb does not silence it. The host is asked for the
+	// system state and sound the page starts by itself is dropped while the
+	// machine wants quiet. Anything the user clicks still plays.
+	var quiet = false;
+
+	function refreshQuiet() {
+		if (!window.waNotificationsAllowed) return;
+		window.waNotificationsAllowed().then(function (allowed) {
+			quiet = !allowed;
+		}, function () {});
+	}
+
+	refreshQuiet();
+	setInterval(refreshQuiet, 10000);
+
+	var mediaPlay = HTMLMediaElement.prototype.play;
+	HTMLMediaElement.prototype.play = function () {
+		var activation = navigator.userActivation;
+		if (quiet && (!activation || !activation.isActive)) return Promise.resolve();
+		return mediaPlay.apply(this, arguments);
+	};
 
 	function messageRow(node) {
 		if (!node || !node.closest) return null;

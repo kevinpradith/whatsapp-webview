@@ -28,6 +28,7 @@ var (
 	procFindWindow  = user32.NewProc("FindWindowW")
 	procSetFgWindow = user32.NewProc("SetForegroundWindow")
 	procShowNormal  = user32.NewProc("ShowWindow")
+	procQueryNotify = shell32.NewProc("SHQueryUserNotificationState")
 	procDwmSetAttr  = dwmapi.NewProc("DwmSetWindowAttribute")
 )
 
@@ -120,12 +121,31 @@ func notificationIconPath(userDataDir string) string {
 	return path
 }
 
+// qunsAcceptsNotifications is the one QUERY_USER_NOTIFICATION_STATE value that
+// means the machine is free to interrupt. Do not disturb, presentation mode and
+// a full screen application all report something else.
+const qunsAcceptsNotifications = 5
+
+// notificationsAllowed reports whether Windows currently wants to be disturbed.
+// An API failure counts as yes, so a notification is never lost to a bad call.
+func notificationsAllowed() bool {
+	var state int32
+	hr, _, _ := procQueryNotify.Call(uintptr(unsafe.Pointer(&state)))
+	if hr != 0 {
+		return true
+	}
+	return state == qunsAcceptsNotifications
+}
+
 func showNativeNotification(title, message, iconPath string) {
 	notification := toast.Notification{
 		AppID:   "WhatsApp Desktop",
 		Title:   title,
 		Message: message,
 		Icon:    iconPath,
+	}
+	if !notificationsAllowed() {
+		notification.Audio = toast.Silent
 	}
 	_ = notification.Push()
 }
@@ -171,6 +191,8 @@ func main() {
 	_ = w.Bind("sendNativeNotification", func(title, body string) {
 		go showNativeNotification(title, body, iconFullPath)
 	})
+
+	_ = w.Bind("waNotificationsAllowed", notificationsAllowed)
 
 	// Evaluate a document library on demand. Host evaluated scripts are not
 	// subject to the page Content Security Policy, unlike a page side eval.
