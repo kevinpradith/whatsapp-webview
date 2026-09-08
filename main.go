@@ -79,7 +79,9 @@ func checkSingleInstance() (uintptr, bool) {
 		titlePtr, _ := syscall.UTF16PtrFromString(windowTitle)
 		hwnd, _, _ := procFindWindow.Call(0, uintptr(unsafe.Pointer(titlePtr)))
 		if hwnd != 0 {
-			procShowNormal.Call(hwnd, 9) // SW_RESTORE
+			// The running instance may be hidden in the tray, so unhide first.
+			procShowNormal.Call(hwnd, swShow)
+			procShowNormal.Call(hwnd, swRestore)
 			procSetFgWindow.Call(hwnd)
 		}
 		return handle, false
@@ -144,6 +146,9 @@ func main() {
 
 	w.SetTitle(windowTitle)
 	w.SetSize(1100, 750, webview2.HintNone)
+
+	// Closing or minimizing the window sends it to the tray instead of quitting.
+	setupTray(w, hwnd)
 
 	// Bind native notification bridge
 	_ = w.Bind("sendNativeNotification", func(title, body string) {
