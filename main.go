@@ -13,14 +13,14 @@ import (
 )
 
 var (
-	kernel32          = windows.NewLazySystemDLL("kernel32.dll")
-	user32            = windows.NewLazySystemDLL("user32.dll")
-	dwmapi            = windows.NewLazySystemDLL("dwmapi.dll")
-	procCreateMutex   = kernel32.NewProc("CreateMutexW")
-	procFindWindow    = user32.NewProc("FindWindowW")
-	procSetFgWindow   = user32.NewProc("SetForegroundWindow")
-	procShowNormal    = user32.NewProc("ShowWindow")
-	procDwmSetAttr    = dwmapi.NewProc("DwmSetWindowAttribute")
+	kernel32        = windows.NewLazySystemDLL("kernel32.dll")
+	user32          = windows.NewLazySystemDLL("user32.dll")
+	dwmapi          = windows.NewLazySystemDLL("dwmapi.dll")
+	procCreateMutex = kernel32.NewProc("CreateMutexW")
+	procFindWindow  = user32.NewProc("FindWindowW")
+	procSetFgWindow = user32.NewProc("SetForegroundWindow")
+	procShowNormal  = user32.NewProc("ShowWindow")
+	procDwmSetAttr  = dwmapi.NewProc("DwmSetWindowAttribute")
 )
 
 const (
@@ -32,8 +32,8 @@ const (
 	// DWM Window Attributes for Dark Theme
 	DWMWA_USE_IMMERSIVE_DARK_MODE_BEFORE_20H1 = 19
 	DWMWA_USE_IMMERSIVE_DARK_MODE             = 20
-	DWMWA_CAPTION_COLOR                      = 35
-	DWMWA_TEXT_COLOR                         = 36
+	DWMWA_CAPTION_COLOR                       = 35
+	DWMWA_TEXT_COLOR                          = 36
 )
 
 func setDarkWindowFrame(hwnd uintptr) {
