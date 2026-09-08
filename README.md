@@ -1,63 +1,111 @@
-# WhatsApp Webview Desktop
+# WhatsApp Web View
 
-Lightweight Windows desktop wrapper for [WhatsApp Web](https://web.whatsapp.com), built with Go and Microsoft Edge WebView2.
+A lightweight Windows desktop client for [WhatsApp Web](https://web.whatsapp.com), written in Go on top of the Microsoft Edge WebView2 runtime. No Electron, no bundled browser: the executable is about 4 MB and reuses the WebView2 runtime that ships with Windows.
+
+Forked from [Adytm404/whatsapp-web.view](https://github.com/Adytm404/whatsapp-web.view) and extended with a system tray, an idle memory mode, and a build that needs no C toolchain.
 
 ## Features
 
-- Native Windows WebView2 window instead of Electron.
-- Persistent WhatsApp session across app restarts.
-- Cookies, LocalStorage, IndexedDB, and service-worker data stored in a dedicated profile.
-- Dark Windows title bar and frame.
-- Windows toast notification bridge.
-- Camera and microphone access for WhatsApp voice and video calls.
-- Single-instance protection.
-- High-DPI display support.
-- Small native executable.
+- Native WebView2 window rather than a bundled Chromium.
+- System tray: closing or minimizing the window hides it, the app keeps running and keeps receiving messages.
+- Windows toast notifications for incoming messages.
+- Camera and microphone permission for WhatsApp voice and video calls.
+- Persistent session: cookies, LocalStorage, IndexedDB, and service worker data live in a dedicated profile, so the QR code is scanned once.
+- Dark title bar and window frame matching the WhatsApp Web header.
+- Lowered WebView2 memory usage target while the window is hidden.
+- Single instance: launching the executable again restores the running window instead of starting a second copy.
+- Per-monitor DPI awareness.
 
 ## Requirements
 
-- Windows 10 or newer.
-- Microsoft Edge WebView2 Runtime. The app can download it automatically when missing.
-- WhatsApp account paired with WhatsApp Web.
+- Windows 10 version 1809 or newer, 64-bit.
+- The Microsoft Edge WebView2 runtime, preinstalled on Windows 11 and installed on demand on Windows 10.
+- A phone with WhatsApp, to pair the session once.
 
-## Download
+## Install
 
-Download `WhatsApp.exe` from the latest [GitHub Release](https://github.com/Adytm404/whatsapp-web.view/releases).
+No release binaries are published for this fork yet. Build from source with the steps below, or take the upstream release if the extra features are not needed.
 
-Run the executable, scan the QR code, allow camera and microphone access when prompted by Windows, and keep using WhatsApp normally. The session is saved automatically.
+## Usage
 
-## Session Data
+Run `WhatsApp.exe`, scan the QR code, and allow camera and microphone access when Windows asks. From then on:
 
-Profile data is stored at:
+| Action | Result |
+| --- | --- |
+| Close the window | Hides to the tray, the app keeps running |
+| Minimize the window | Hides to the tray |
+| Left click the tray icon | Restores the window |
+| Right click the tray icon | Menu with open and quit |
+| Run the executable again | Restores the running instance |
+
+Quitting is only available from the tray menu, which is what keeps notifications arriving after the window is closed.
+
+## Build from source
+
+Only Go is needed. The dependencies are vendored and none of them use cgo, so no C compiler and no `go mod download` step are required.
+
+On Windows:
+
+```powershell
+go build -ldflags="-H windowsgui -s -w" -o WhatsApp.exe .
+```
+
+Cross-compiling from Linux or WSL:
+
+```bash
+GOOS=windows GOARCH=amd64 CGO_ENABLED=0 \
+  go build -ldflags="-H windowsgui -s -w" -o WhatsApp.exe .
+```
+
+`-H windowsgui` suppresses the console window, `-s -w` strips the symbol table and DWARF data. The icon and application manifest are compiled in through the committed `rsrc.syso`; regenerate it only if `icon.ico`, `app.manifest`, or `resource.rc` change.
+
+## Session data
+
+The WebView2 profile is stored at:
 
 ```text
 %APPDATA%\WhatsAppDesktopLight\UserData
 ```
 
-Do not delete this folder if the existing login session must remain available. Closing the app does not clear session data.
+Deleting that folder signs the session out and requires a new QR scan. Closing the app never clears it.
 
-## Build From Source
+## Repository layout
 
-Install Go and a Windows C compiler, then run:
+| Path | Purpose |
+| --- | --- |
+| `main.go` | Window creation, dark frame, session profile, notification bridge |
+| `tray.go` | Tray icon, window procedure subclass, WebView2 memory usage target |
+| `app.manifest` | DPI awareness and common controls manifest |
+| `resource.rc`, `rsrc.syso` | Icon and manifest resources compiled into the executable |
+| `gen_icon.py` | Regenerates `icon.ico` from a source image |
+| `vendor/` | Vendored dependencies, including two local patches described below |
+
+## Local vendor patches
+
+Two files under `vendor/github.com/jchv/go-webview2` are patched in place, because the upstream package wraps the WebView2 runtime only up to `ICoreWebView2_3`:
+
+- `pkg/edge/ICoreWebView2_19.go` binds `MemoryUsageTargetLevel`, the documented way to make WebView2 drop caches without pausing script timers the way `TrySuspend` does. The vtable slot order is taken from `WebView2.h` in the `Microsoft.Web.WebView2` package and is guarded by a compile-time assertion on the vtable size.
+- `webview.go` exposes the embedded Chromium instance so the host can reach that interface.
+
+Running `go mod vendor` deletes both. Restore them from Git if that happens.
+
+## Memory
+
+WebView2 shares the runtime that Windows already loads, so the resident cost is far below an Electron client, but it is not free: expect roughly 900 MB of committed memory with a signed-in session. That figure is dominated by the JavaScript heap of web.whatsapp.com itself and is not something the host process can reduce. Chromium command line switches, `TrySuspend`, and the low memory usage target were all measured against it and none of them moved it.
+
+Measure committed memory (`PrivateMemorySize64`) rather than the working set, which Windows trims unpredictably:
 
 ```powershell
-go mod download
-go build -ldflags="-H windowsgui -s -w" -o WhatsApp.exe .
+$ids = (Get-CimInstance Win32_Process | Where-Object {
+  $_.Name -eq 'WhatsApp.exe' -or
+  ($_.Name -eq 'msedgewebview2.exe' -and $_.CommandLine -like '*WhatsAppDesktopLight*') }).ProcessId
+Get-Process -Id $ids | Measure-Object PrivateMemorySize64 -Sum
 ```
-
-The repository includes the Windows manifest and embedded icon resource used by the build.
-
-## Project Files
-
-- `main.go`: WebView2 window, persistent profile, dark frame, and notifications.
-- `app.manifest`: Windows DPI and application manifest.
-- `resource.rc`: Windows icon and manifest resource definitions.
-- `icon.ico`: Application icon.
 
 ## Privacy
 
-This app loads WhatsApp Web directly. Chat data and authentication state are handled by WhatsApp Web and stored locally in the WebView2 profile above. This project is not affiliated with WhatsApp or Meta.
+The app loads web.whatsapp.com directly and adds no server of its own. Messages and authentication state are handled by WhatsApp Web and stored locally in the profile directory above. Nothing is sent anywhere else. This project is not affiliated with WhatsApp or Meta.
 
 ## License
 
-No license has been declared yet.
+No license has been declared, neither here nor upstream, so the usual default applies: all rights reserved by the respective authors.
