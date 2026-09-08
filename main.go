@@ -172,6 +172,16 @@ func main() {
 		go showNativeNotification(title, body, iconFullPath)
 	})
 
+	// Evaluate a document library on demand. Host evaluated scripts are not
+	// subject to the page Content Security Policy, unlike a page side eval.
+	_ = w.Bind("waLoadLibrary", func(name string) {
+		source := documentLibrary(name)
+		if source == "" {
+			return
+		}
+		w.Dispatch(func() { w.Eval(source) })
+	})
+
 	// Inject JS: User-Agent spoofing + Notification API polyfill connecting to Go native Toast
 	initScript := `
 		// UserAgent override
@@ -208,6 +218,7 @@ func main() {
 	`
 
 	w.Init(initScript)
+	w.Init(injectedScript)
 	w.Navigate(appURL)
 	w.Run()
 }

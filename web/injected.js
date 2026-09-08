@@ -1,0 +1,193 @@
+// Host-injected addition to WhatsApp Web: spreadsheets and Word documents
+// open in an overlay instead of downloading, rendered locally by SheetJS and
+// mammoth.
+//
+// Everything here talks to the page through its own DOM, so WhatsApp Web
+// redesigns can break it. Every entry point fails silently and leaves the
+// normal behaviour intact.
+(function () {
+	'use strict';
+
+	var SHEET_EXT = /\.(xlsx|xlsm|xltx|xls|csv)$/i;
+	var WORD_EXT = /\.docx$/i;
+
+	// ------------------------------------------------------- document view
+
+	var LIB_GLOBALS = { xlsx: 'XLSX', mammoth: 'mammoth' };
+
+	function loadLibrary(name) {
+		var global = LIB_GLOBALS[name];
+		if (window[global]) return Promise.resolve();
+		if (!window.waLoadLibrary) return Promise.reject(new Error('host bridge missing'));
+		window.waLoadLibrary(name);
+		return new Promise(function (resolve, reject) {
+			var deadline = Date.now() + 20000;
+			(function poll() {
+				if (window[global]) return resolve();
+				if (Date.now() > deadline) return reject(new Error(name + ' did not load'));
+				setTimeout(poll, 50);
+			})();
+		});
+	}
+
+	var overlay = null;
+
+	function style(el, props) {
+		Object.keys(props).forEach(function (key) { el.style[key] = props[key]; });
+		return el;
+	}
+
+	function closeOverlay() {
+		if (!overlay) return;
+		overlay.remove();
+		overlay = null;
+	}
+
+	function showOverlay(name) {
+		closeOverlay();
+		overlay = style(document.createElement('div'), {
+			position: 'fixed', inset: '0', zIndex: '2147483647',
+			background: 'rgba(11, 20, 26, 0.96)', display: 'flex',
+			flexDirection: 'column', font: '14px system-ui, Segoe UI, sans-serif',
+			color: '#e9edef',
+		});
+
+		var bar = style(document.createElement('div'), {
+			display: 'flex', alignItems: 'center', gap: '12px',
+			padding: '10px 16px', background: '#202c33', flex: '0 0 auto',
+		});
+		var title = style(document.createElement('div'), {
+			flex: '1 1 auto', overflow: 'hidden', textOverflow: 'ellipsis',
+			whiteSpace: 'nowrap', fontWeight: '500',
+		});
+		title.textContent = name;
+		var close = style(document.createElement('button'), {
+			background: 'transparent', border: '0', color: '#e9edef',
+			fontSize: '22px', lineHeight: '1', cursor: 'pointer', padding: '2px 8px',
+		});
+		close.textContent = '×';
+		close.onclick = closeOverlay;
+		bar.append(title, close);
+
+		var body = style(document.createElement('div'), {
+			flex: '1 1 auto', overflow: 'auto', padding: '24px',
+			background: '#111b21',
+		});
+		body.textContent = 'Membuka ' + name + '...';
+
+		overlay.append(bar, body);
+		overlay.onclick = function (e) { if (e.target === overlay) closeOverlay(); };
+		document.body.appendChild(overlay);
+		return body;
+	}
+
+	document.addEventListener('keydown', function (e) {
+		if (e.key === 'Escape' && overlay) {
+			e.stopPropagation();
+			closeOverlay();
+		}
+	}, true);
+
+	function renderSheets(body, buffer) {
+		var book = window.XLSX.read(buffer, { type: 'array' });
+		body.textContent = '';
+
+		var tabs = style(document.createElement('div'), {
+			display: 'flex', gap: '8px', flexWrap: 'wrap', marginBottom: '16px',
+		});
+		var sheet = style(document.createElement('div'), {
+			background: '#ffffff', color: '#111b21', padding: '12px',
+			borderRadius: '6px', overflow: 'auto',
+		});
+
+		function show(name) {
+			sheet.innerHTML = window.XLSX.utils.sheet_to_html(book.Sheets[name]);
+			var table = sheet.querySelector('table');
+			if (table) style(table, { borderCollapse: 'collapse', fontSize: '13px' });
+			sheet.querySelectorAll('td, th').forEach(function (cell) {
+				style(cell, { border: '1px solid #d9dbdc', padding: '3px 8px' });
+			});
+		}
+
+		book.SheetNames.forEach(function (name, index) {
+			var tab = style(document.createElement('button'), {
+				background: index === 0 ? '#00a884' : '#202c33', color: '#e9edef',
+				border: '0', borderRadius: '14px', padding: '6px 14px', cursor: 'pointer',
+			});
+			tab.textContent = name;
+			tab.onclick = function () {
+				tabs.querySelectorAll('button').forEach(function (b) {
+					b.style.background = '#202c33';
+				});
+				tab.style.background = '#00a884';
+				show(name);
+			};
+			tabs.appendChild(tab);
+		});
+
+		body.append(tabs, sheet);
+		if (book.SheetNames.length) show(book.SheetNames[0]);
+	}
+
+	function renderWord(body, buffer) {
+		return window.mammoth.convertToHtml({ arrayBuffer: buffer }).then(function (result) {
+			body.textContent = '';
+			var page = style(document.createElement('div'), {
+				background: '#ffffff', color: '#111b21', maxWidth: '820px',
+				margin: '0 auto', padding: '48px 56px', borderRadius: '4px',
+				lineHeight: '1.6',
+			});
+			page.innerHTML = result.value;
+			page.querySelectorAll('img').forEach(function (img) {
+				style(img, { maxWidth: '100%' });
+			});
+			body.appendChild(page);
+		});
+	}
+
+	function openDocument(href, name) {
+		var body = showOverlay(name);
+		fetch(href)
+			.then(function (response) { return response.arrayBuffer(); })
+			.then(function (buffer) {
+				if (WORD_EXT.test(name)) {
+					return loadLibrary('mammoth').then(function () {
+						return renderWord(body, buffer);
+					});
+				}
+				return loadLibrary('xlsx').then(function () {
+					renderSheets(body, buffer);
+				});
+			})
+			.catch(function (err) {
+				body.textContent = 'Tidak bisa menampilkan ' + name + ': ' + err.message;
+			});
+	}
+
+	function handledName(name) {
+		return SHEET_EXT.test(name) || WORD_EXT.test(name);
+	}
+
+	// WhatsApp Web downloads a document by building an anchor and clicking it
+	// from script, so the prototype is the reliable interception point. A real
+	// click on an anchor is caught by the listener below it.
+	var anchorClick = HTMLAnchorElement.prototype.click;
+	HTMLAnchorElement.prototype.click = function () {
+		var name = this.getAttribute('download') || '';
+		if (handledName(name) && this.href) {
+			openDocument(this.href, name);
+			return;
+		}
+		return anchorClick.apply(this, arguments);
+	};
+
+	document.addEventListener('click', function (e) {
+		var anchor = e.target.closest && e.target.closest('a[download]');
+		if (!anchor) return;
+		var name = anchor.getAttribute('download') || '';
+		if (!handledName(name) || !anchor.href) return;
+		e.preventDefault();
+		e.stopPropagation();
+		openDocument(anchor.href, name);
+	}, true);
+})();
