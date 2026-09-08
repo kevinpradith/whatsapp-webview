@@ -1,14 +1,16 @@
 # WhatsApp Web View
 
-A lightweight Windows desktop client for [WhatsApp Web](https://web.whatsapp.com), written in Go on top of the Microsoft Edge WebView2 runtime. No Electron, no bundled browser: the executable is about 4 MB and reuses the WebView2 runtime that ships with Windows.
+A lightweight Windows desktop client for [WhatsApp Web](https://web.whatsapp.com), written in Go on top of the Microsoft Edge WebView2 runtime. No Electron, no bundled browser: the executable is about 6 MB and reuses the WebView2 runtime that ships with Windows.
 
-Forked from [Adytm404/whatsapp-web.view](https://github.com/Adytm404/whatsapp-web.view) and extended with a system tray, an idle memory mode, and a build that needs no C toolchain.
+Forked from [Adytm404/whatsapp-web.view](https://github.com/Adytm404/whatsapp-web.view) and extended with a system tray, an idle memory mode, swipe to reply, an in-app document viewer, and a build that needs no C toolchain.
 
 ## Features
 
 - Native WebView2 window rather than a bundled Chromium.
 - System tray: closing or minimizing the window hides it, the app keeps running and keeps receiving messages.
 - Windows toast notifications for incoming messages.
+- Swipe to reply: drag a message to the right, or swipe two fingers across it on a touchpad, to open the reply composer.
+- Documents open in the app: spreadsheets and Word files render in an overlay instead of downloading. Rendering is local, the file is never uploaded.
 - Camera and microphone permission for WhatsApp voice and video calls.
 - Persistent session: cookies, LocalStorage, IndexedDB, and service worker data live in a dedicated profile, so the QR code is scanned once.
 - Dark title bar and window frame matching the WhatsApp Web header.
@@ -44,6 +46,8 @@ Run `WhatsApp.exe`, scan the QR code, and allow camera and microphone access whe
 | Left click the tray icon | Restores the window |
 | Right click the tray icon | Menu with open and quit |
 | Run the executable again | Restores the running instance |
+| Drag a message right, or two-finger swipe it | Replies to that message |
+| Click an `.xlsx`, `.xls`, `.csv` or `.docx` attachment | Opens it in an overlay, `Esc` closes it |
 
 Quitting is only available from the tray menu, which is what keeps notifications arriving after the window is closed.
 
@@ -84,6 +88,9 @@ Deleting that folder signs the session out and requires a new QR scan. Closing t
 | --- | --- |
 | `main.go` | Window creation, dark frame, session profile, notification bridge |
 | `tray.go` | Tray icon, window procedure subclass, WebView2 memory usage target |
+| `assets.go` | Embeds the injected script and the two document libraries |
+| `web/injected.js` | Page script: swipe to reply and the document overlay |
+| `web/vendor/` | Third-party browser libraries, unmodified, listed below |
 | `icon.ico` | Application icon, embedded twice: as a Windows resource and through `go:embed` for toasts |
 | `app.manifest` | DPI awareness and common controls manifest |
 | `resource.rc`, `rsrc.syso` | Icon and manifest resources compiled into the executable |
@@ -98,6 +105,21 @@ Two files under `vendor/github.com/jchv/go-webview2` are patched in place, becau
 - `webview.go` exposes the embedded Chromium instance so the host can reach that interface.
 
 Running `go mod vendor` deletes both. Restore them from Git if that happens.
+
+## Injected page script
+
+`web/injected.js` is evaluated by the host on every document, before the page scripts run. Host evaluated scripts are not subject to the Content Security Policy of WhatsApp Web, which is what makes it possible to load a document library at all.
+
+The script only reads and drives the WhatsApp Web DOM, since WhatsApp Web exposes no API. A redesign upstream can therefore break either feature. Every entry point fails silently and leaves the normal behaviour in place, so a broken selector costs a gesture, not a message.
+
+## Third-party libraries
+
+Both are vendored under `web/vendor/`, unmodified, and evaluated only when the first document is opened:
+
+| Library | Version | License | Used for |
+| --- | --- | --- | --- |
+| [SheetJS](https://sheetjs.com) `xlsx` | 0.20.3 | Apache-2.0 | `.xlsx`, `.xlsm`, `.xltx`, `.xls`, `.csv` |
+| [mammoth.js](https://github.com/mwilliamson/mammoth.js) | 1.8.0 | BSD-2-Clause | `.docx` |
 
 ## Memory
 
@@ -114,7 +136,7 @@ Get-Process -Id $ids | Measure-Object PrivateMemorySize64 -Sum
 
 ## Privacy
 
-The app loads web.whatsapp.com directly and adds no server of its own. Messages and authentication state are handled by WhatsApp Web and stored locally in the profile directory above. Nothing is sent anywhere else. This project is not affiliated with WhatsApp or Meta.
+The app loads web.whatsapp.com directly and adds no server of its own. Messages and authentication state are handled by WhatsApp Web and stored locally in the profile directory above. Documents are decoded in the window itself, not through an online viewer, so nothing is sent anywhere else. This project is not affiliated with WhatsApp or Meta.
 
 ## License
 
