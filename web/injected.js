@@ -1,6 +1,8 @@
-// Host-injected addition to WhatsApp Web: spreadsheets and Word documents
-// open in an overlay instead of downloading, rendered locally by SheetJS and
-// mammoth.
+// Host-injected additions to WhatsApp Web:
+//
+//   1. dragging or two-finger swiping a message sideways starts a reply
+//   2. spreadsheets and Word documents open in an overlay instead of
+//      downloading, rendered locally by SheetJS and mammoth
 //
 // Everything here talks to the page through its own DOM, so WhatsApp Web
 // redesigns can break it. Every entry point fails silently and leaves the
@@ -10,6 +12,183 @@
 
 	var SHEET_EXT = /\.(xlsx|xlsm|xltx|xls|csv)$/i;
 	var WORD_EXT = /\.docx$/i;
+	var REPLY_LABEL = /^(reply|balas)$/i;
+	var MENU_ICON = '[data-icon*="context"], [data-icon*="chevron"], [data-icon*="menu"]';
+	var SWIPE_DISTANCE = 60;
+	var SWIPE_SLACK = 40;
+
+	function messageRow(node) {
+		if (!node || !node.closest) return null;
+		var row = node.closest('[role="row"]');
+		if (!row || !row.closest('#main')) return null;
+		return row;
+	}
+
+	function swipeTarget(row) {
+		// The row itself carries the virtual list position in its transform,
+		// so the bubble inside it is what moves.
+		return row.querySelector('[data-id]') || row.firstElementChild || row;
+	}
+
+	// ---------------------------------------------------------------- reply
+
+	function visible(el) {
+		if (!el) return false;
+		var rect = el.getBoundingClientRect();
+		return rect.width > 0 && rect.height > 0;
+	}
+
+	function clickLikeAUser(el) {
+		var opts = { bubbles: true, cancelable: true, view: window };
+		el.dispatchEvent(new PointerEvent('pointerdown', opts));
+		el.dispatchEvent(new MouseEvent('mousedown', opts));
+		el.dispatchEvent(new PointerEvent('pointerup', opts));
+		el.dispatchEvent(new MouseEvent('mouseup', opts));
+		el.click();
+	}
+
+	function findReplyItem(seen) {
+		var candidates = document.querySelectorAll(
+			'[role="button"], [role="menuitem"], li, [aria-label]'
+		);
+		for (var i = 0; i < candidates.length; i++) {
+			var el = candidates[i];
+			if (seen.has(el) || !visible(el)) continue;
+			var label = (el.getAttribute('aria-label') || el.textContent || '').trim();
+			if (REPLY_LABEL.test(label)) return el;
+		}
+		return null;
+	}
+
+	function openMessageMenu(row) {
+		var icon = row.querySelector(MENU_ICON);
+		if (icon) {
+			var trigger = icon.closest('button, [role="button"], span') || icon;
+			if (visible(trigger)) {
+				clickLikeAUser(trigger);
+				return true;
+			}
+		}
+		var bubble = swipeTarget(row);
+		bubble.dispatchEvent(
+			new MouseEvent('contextmenu', { bubbles: true, cancelable: true, view: window })
+		);
+		return true;
+	}
+
+	function replyTo(row) {
+		var seen = new Set();
+		document.querySelectorAll('[role="button"], [role="menuitem"], li, [aria-label]')
+			.forEach(function (el) { seen.add(el); });
+
+		// The hover controls only exist while the pointer is over the row.
+		row.dispatchEvent(new MouseEvent('mouseover', { bubbles: true, view: window }));
+		if (!openMessageMenu(row)) return;
+
+		var deadline = Date.now() + 1500;
+		(function poll() {
+			var item = findReplyItem(seen);
+			if (item) {
+				clickLikeAUser(item);
+				return;
+			}
+			if (Date.now() < deadline) {
+				setTimeout(poll, 40);
+				return;
+			}
+			document.dispatchEvent(
+				new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })
+			);
+		})();
+	}
+
+	// ------------------------------------------------------------ gestures
+
+	var drag = null;
+	var suppressNextClick = false;
+
+	function slide(target, dx) {
+		target.style.transition = 'none';
+		target.style.transform = 'translateX(' + Math.min(dx, 90) + 'px)';
+	}
+
+	function release(target) {
+		target.style.transition = 'transform 140ms ease-out';
+		target.style.transform = drag && drag.previousTransform ? drag.previousTransform : '';
+	}
+
+	document.addEventListener('pointerdown', function (e) {
+		if (e.button !== 0 || e.pointerType === 'touch') {
+			drag = null;
+			return;
+		}
+		var row = messageRow(e.target);
+		if (!row) return;
+		var target = swipeTarget(row);
+		drag = {
+			x: e.clientX,
+			y: e.clientY,
+			row: row,
+			target: target,
+			previousTransform: target.style.transform,
+			active: false,
+		};
+	}, true);
+
+	document.addEventListener('pointermove', function (e) {
+		if (!drag) return;
+		var dx = e.clientX - drag.x;
+		var dy = e.clientY - drag.y;
+		if (Math.abs(dy) > SWIPE_SLACK || dx < -10) {
+			release(drag.target);
+			drag = null;
+			return;
+		}
+		if (dx > 10) {
+			drag.active = true;
+			slide(drag.target, dx);
+		}
+	}, true);
+
+	document.addEventListener('pointerup', function (e) {
+		if (!drag) return;
+		var dx = e.clientX - drag.x;
+		var target = drag.target;
+		var row = drag.row;
+		var reached = drag.active && dx >= SWIPE_DISTANCE;
+		release(target);
+		drag = null;
+		if (reached) {
+			suppressNextClick = true;
+			setTimeout(function () { suppressNextClick = false; }, 300);
+			replyTo(row);
+		}
+	}, true);
+
+	document.addEventListener('click', function (e) {
+		if (!suppressNextClick) return;
+		suppressNextClick = false;
+		e.preventDefault();
+		e.stopPropagation();
+	}, true);
+
+	// Precision touchpads report a horizontal two-finger swipe as wheel
+	// events. The message list never scrolls sideways, so any horizontal
+	// travel over a message is meant as a swipe, in either direction.
+	var wheel = null;
+	document.addEventListener('wheel', function (e) {
+		var row = messageRow(e.target);
+		if (!row || Math.abs(e.deltaX) <= Math.abs(e.deltaY)) return;
+		if (!wheel || wheel.row !== row || Date.now() - wheel.at > 400) {
+			wheel = { row: row, travel: 0, at: Date.now() };
+		}
+		wheel.travel += Math.abs(e.deltaX);
+		wheel.at = Date.now();
+		if (wheel.travel >= 120) {
+			wheel = null;
+			replyTo(row);
+		}
+	}, true);
 
 	// ------------------------------------------------------- document view
 
