@@ -1,4 +1,4 @@
-WhatsApp.exe
-WhatsApp.exe~
+/WhatsApp*.exe
+*.sha256
 *.tmp
 *.log
