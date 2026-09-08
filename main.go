@@ -27,7 +27,16 @@ const (
 	windowTitle = "WhatsApp Desktop"
 	appURL      = "https://web.whatsapp.com"
 	mutexName   = "WhatsAppDesktopSingleInstanceMutex"
-	userAgent   = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/133.0.0.0 Safari/537.36"
+	// Chromium switches are a development/diagnostic surface: Microsoft may drop
+	// or change any of them in a runtime update. They fail silently when that
+	// happens, so nothing here may be load-bearing for correctness.
+	browserArgs = "--enable-features=msWebView2SimulateMemoryPressureWhenInactive,msWebView2TreatAppSuspendAsDeviceSuspend " +
+		"--process-per-site " +
+		"--js-flags=--scavenger_max_new_space_capacity_mb=8 " +
+		"--num-raster-threads=2 " +
+		"--disk-cache-size=52428800"
+
+	userAgent = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/133.0.0.0 Safari/537.36"
 
 	// DWM Window Attributes for Dark Theme
 	DWMWA_USE_IMMERSIVE_DARK_MODE_BEFORE_20H1 = 19
@@ -111,6 +120,12 @@ func showNativeNotification(title, message, iconPath string) {
 }
 
 func main() {
+	// Trim WebView2 memory before the runtime starts. The loader reads this
+	// variable because the environment is created with null options, so these
+	// switches reach the browser process without a policy registry key.
+	// Set here rather than machine-wide so no other WebView2 app is affected.
+	os.Setenv("WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS", browserArgs)
+
 	_, isSingle := checkSingleInstance()
 	if !isSingle {
 		os.Exit(0)
