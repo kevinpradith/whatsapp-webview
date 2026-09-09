@@ -10,6 +10,7 @@ Forked from [Adytm404/whatsapp-web.view](https://github.com/Adytm404/whatsapp-we
 - System tray: closing the window hides it to the tray, the app keeps running and keeps receiving messages. Minimizing behaves normally and keeps the taskbar button.
 - Windows toast notifications for incoming messages, silent while Windows is in do not disturb.
 - Swipe to reply: drag a message to the right, or swipe two fingers across it on a touchpad, to open the reply composer.
+- Right click an image for a copy entry: WhatsApp Web swallows the right click, so the WebView2 menu never reaches a photo. Its own menu stays one click away.
 - Documents open in the app: spreadsheets and Word files render in an overlay instead of downloading. Rendering is local, the file is never uploaded.
 - Camera and microphone permission for WhatsApp voice and video calls.
 - Persistent session: cookies, LocalStorage, IndexedDB, and service worker data live in a dedicated profile, so the QR code is scanned once.
@@ -48,6 +49,7 @@ Run `WhatsApp.exe`, scan the QR code, and allow camera and microphone access whe
 | Run the executable again | Restores the running instance |
 | Drag a message right, or two-finger swipe it | Replies to that message |
 | Click an `.xlsx`, `.xls`, `.csv` or `.docx` attachment | Opens it in an overlay, `Esc` closes it |
+| Right click an image | Copy it to the clipboard, or fall through to the WhatsApp menu |
 | Turn on Windows do not disturb | Incoming messages arrive without a sound |
 
 Quitting is only available from the tray menu, which is what keeps notifications arriving after the window is closed.

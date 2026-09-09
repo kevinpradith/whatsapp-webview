@@ -3,7 +3,8 @@
 //   1. dragging or two-finger swiping a message sideways starts a reply
 //   2. spreadsheets and Word documents open in an overlay instead of
 //      downloading, rendered locally by SheetJS and mammoth
-//   3. the page keeps quiet while Windows is in do not disturb
+//   3. right clicking an image offers to copy it to the clipboard
+//   4. the page keeps quiet while Windows is in do not disturb
 //
 // Everything here talks to the page through its own DOM, so WhatsApp Web
 // redesigns can break it. Every entry point fails silently and leaves the
@@ -111,19 +112,24 @@
 		});
 	}
 
+	// The hover control is mounted by a React render, so it is not there the
+	// moment the hover is dispatched. An album row never mounts one at all.
+	function openRowMenu(row, opened) {
+		hoverBubble(row);
+		setTimeout(function () {
+			var trigger = row.querySelector(MENU_TRIGGER);
+			if (!trigger) return;
+			clickLikeAUser(trigger);
+			if (opened) opened();
+		}, 120);
+	}
+
 	function replyTo(row) {
 		var seen = new Set();
 		document.querySelectorAll('[role="button"], [role="menuitem"], li, [aria-label]')
 			.forEach(function (el) { seen.add(el); });
 
-		hoverBubble(row);
-
-		// The control is mounted by a React render, so it is not there yet.
-		setTimeout(function () {
-			var trigger = row.querySelector(MENU_TRIGGER);
-			if (!trigger) return;
-			clickLikeAUser(trigger);
-
+		openRowMenu(row, function () {
 			var deadline = Date.now() + 1500;
 			(function poll() {
 				var item = findReplyItem(seen);
@@ -139,8 +145,123 @@
 					new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })
 				);
 			})();
-		}, 120);
+		});
 	}
+
+	// ----------------------------------------------------------- image copy
+
+	// WhatsApp Web swallows the right click on a message, so the WebView2 menu
+	// with its copy entry never appears on a photo. This puts a small menu
+	// there instead, with the WhatsApp menu still one click away.
+	var imageMenu = null;
+
+	function closeImageMenu() {
+		if (!imageMenu) return;
+		imageMenu.remove();
+		imageMenu = null;
+	}
+
+	// The clipboard takes PNG only, so anything else is decoded and re-encoded.
+	// The bytes are fetched rather than read off the element, which keeps a
+	// cross origin image from tainting the canvas.
+	function copyImage(src) {
+		return fetch(src)
+			.then(function (response) { return response.blob(); })
+			.then(function (blob) {
+				if (blob.type === 'image/png') return blob;
+				return createImageBitmap(blob).then(function (bitmap) {
+					var canvas = new OffscreenCanvas(bitmap.width, bitmap.height);
+					canvas.getContext('2d').drawImage(bitmap, 0, 0);
+					return canvas.convertToBlob({ type: 'image/png' });
+				});
+			})
+			.then(function (png) {
+				return navigator.clipboard.write([
+					new ClipboardItem({ 'image/png': png }),
+				]);
+			});
+	}
+
+	function menuEntry(label, onPick) {
+		var item = style(document.createElement('button'), {
+			display: 'block', width: '100%', textAlign: 'left', background: 'transparent',
+			border: '0', color: '#e9edef', font: '14px system-ui, Segoe UI, sans-serif',
+			padding: '9px 18px', cursor: 'pointer', whiteSpace: 'nowrap',
+		});
+		item.textContent = label;
+		item.onmouseenter = function () { item.style.background = '#2a3942'; };
+		item.onmouseleave = function () { item.style.background = 'transparent'; };
+		item.onclick = function () { onPick(item); };
+		return item;
+	}
+
+	var bypassContextMenu = false;
+
+	// Ask the page for its own menu by replaying the right click it never saw.
+	function replayRightClick(target, x, y) {
+		bypassContextMenu = true;
+		var base = { bubbles: true, cancelable: true, view: window, clientX: x, clientY: y, button: 2, buttons: 2 };
+		target.dispatchEvent(new PointerEvent('pointerdown', base));
+		target.dispatchEvent(new MouseEvent('mousedown', base));
+		target.dispatchEvent(new MouseEvent('contextmenu', base));
+		target.dispatchEvent(new PointerEvent('pointerup', base));
+		target.dispatchEvent(new MouseEvent('mouseup', base));
+		bypassContextMenu = false;
+	}
+
+	function showImageMenu(x, y, img, target) {
+		closeImageMenu();
+		imageMenu = style(document.createElement('div'), {
+			position: 'fixed', left: x + 'px', top: y + 'px', zIndex: '2147483646',
+			background: '#233138', borderRadius: '8px', padding: '6px 0',
+			boxShadow: '0 4px 16px rgba(0, 0, 0, 0.5)',
+		});
+
+		imageMenu.appendChild(menuEntry('Salin gambar', function (item) {
+			item.textContent = 'Menyalin...';
+			copyImage(img.currentSrc || img.src).then(closeImageMenu, function () {
+				item.textContent = 'Gagal menyalin';
+				setTimeout(closeImageMenu, 1200);
+			});
+		}));
+
+		var row = messageRow(img);
+		if (row) {
+			imageMenu.appendChild(menuEntry('Menu WhatsApp', function () {
+				closeImageMenu();
+				replayRightClick(target, x, y);
+				// An album row has no hover control, a single message does, so
+				// the two paths cover each other.
+				setTimeout(function () { openRowMenu(row); }, 900);
+			}));
+		}
+
+		document.body.appendChild(imageMenu);
+
+		// Keep the menu inside the window when the click lands near an edge.
+		var rect = imageMenu.getBoundingClientRect();
+		if (rect.right > window.innerWidth) {
+			imageMenu.style.left = Math.max(0, x - rect.width) + 'px';
+		}
+		if (rect.bottom > window.innerHeight) {
+			imageMenu.style.top = Math.max(0, y - rect.height) + 'px';
+		}
+	}
+
+	document.addEventListener('contextmenu', function (e) {
+		if (bypassContextMenu) return;
+		var img = e.target.closest && e.target.closest('img');
+		if (!img || !img.src) return;
+		e.preventDefault();
+		e.stopPropagation();
+		showImageMenu(e.clientX, e.clientY, img, e.target);
+	}, true);
+
+	document.addEventListener('pointerdown', function (e) {
+		if (imageMenu && !imageMenu.contains(e.target)) closeImageMenu();
+	}, true);
+
+	window.addEventListener('blur', closeImageMenu);
 
 	// ------------------------------------------------------------ gestures
 
@@ -301,6 +422,7 @@
 	}
 
 	document.addEventListener('keydown', function (e) {
+		if (e.key === 'Escape') closeImageMenu();
 		if (e.key === 'Escape' && overlay) {
 			e.stopPropagation();
 			closeOverlay();
