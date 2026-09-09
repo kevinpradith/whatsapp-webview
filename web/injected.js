@@ -14,7 +14,9 @@
 	var SHEET_EXT = /\.(xlsx|xlsm|xltx|xls|csv)$/i;
 	var WORD_EXT = /\.docx$/i;
 	var REPLY_LABEL = /^(reply|balas)$/i;
-	var MENU_ICON = '[data-icon*="context"], [data-icon*="chevron"], [data-icon*="menu"]';
+	// The hover control only mounts while the pointer is really over the
+	// bubble. WhatsApp Web labels it, and stopped shipping a stable data-icon.
+	var MENU_TRIGGER = '[aria-label*="Context menu"], [aria-label*="menu konteks"], [data-icon*="context"]';
 	var SWIPE_DISTANCE = 60;
 	var SWIPE_SLACK = 40;
 
@@ -86,20 +88,27 @@
 		return null;
 	}
 
-	function openMessageMenu(row) {
-		var icon = row.querySelector(MENU_ICON);
-		if (icon) {
-			var trigger = icon.closest('button, [role="button"], span') || icon;
-			if (visible(trigger)) {
-				clickLikeAUser(trigger);
-				return true;
-			}
-		}
-		var bubble = swipeTarget(row);
-		bubble.dispatchEvent(
-			new MouseEvent('contextmenu', { bubbles: true, cancelable: true, view: window })
-		);
-		return true;
+	// React tracks hover through the pointer and mouse pair on the deepest
+	// element under the cursor, so a single mouseover on the row mounts
+	// nothing. The bubble centre is used rather than the pointer position,
+	// which by then sits wherever the swipe ended.
+	function hoverBubble(row) {
+		var rect = swipeTarget(row).getBoundingClientRect();
+		var x = Math.round(rect.left + rect.width / 2);
+		var y = Math.round(rect.top + rect.height / 2);
+		var el = document.elementFromPoint(x, y);
+		if (!el || !row.contains(el)) return;
+		['pointerover', 'pointerenter', 'mouseover', 'mouseenter', 'mousemove'].forEach(function (type) {
+			var Ctor = type.indexOf('pointer') === 0 ? PointerEvent : MouseEvent;
+			el.dispatchEvent(new Ctor(type, {
+				bubbles: type !== 'pointerenter' && type !== 'mouseenter',
+				cancelable: true,
+				view: window,
+				clientX: x,
+				clientY: y,
+				relatedTarget: document.body,
+			}));
+		});
 	}
 
 	function replyTo(row) {
@@ -107,25 +116,30 @@
 		document.querySelectorAll('[role="button"], [role="menuitem"], li, [aria-label]')
 			.forEach(function (el) { seen.add(el); });
 
-		// The hover controls only exist while the pointer is over the row.
-		row.dispatchEvent(new MouseEvent('mouseover', { bubbles: true, view: window }));
-		if (!openMessageMenu(row)) return;
+		hoverBubble(row);
 
-		var deadline = Date.now() + 1500;
-		(function poll() {
-			var item = findReplyItem(seen);
-			if (item) {
-				clickLikeAUser(item);
-				return;
-			}
-			if (Date.now() < deadline) {
-				setTimeout(poll, 40);
-				return;
-			}
-			document.dispatchEvent(
-				new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })
-			);
-		})();
+		// The control is mounted by a React render, so it is not there yet.
+		setTimeout(function () {
+			var trigger = row.querySelector(MENU_TRIGGER);
+			if (!trigger) return;
+			clickLikeAUser(trigger);
+
+			var deadline = Date.now() + 1500;
+			(function poll() {
+				var item = findReplyItem(seen);
+				if (item) {
+					clickLikeAUser(item);
+					return;
+				}
+				if (Date.now() < deadline) {
+					setTimeout(poll, 40);
+					return;
+				}
+				document.dispatchEvent(
+					new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })
+				);
+			})();
+		}, 120);
 	}
 
 	// ------------------------------------------------------------ gestures
