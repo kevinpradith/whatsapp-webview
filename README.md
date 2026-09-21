@@ -11,7 +11,7 @@ Forked from [Adytm404/whatsapp-web.view](https://github.com/Adytm404/whatsapp-we
 - Windows toast notifications for incoming messages, silent while Windows is in do not disturb.
 - Swipe to reply: drag a message to the right, or swipe two fingers across it on a touchpad, to open the reply composer.
 - Right click an image for a copy entry: WhatsApp Web swallows the right click, so the WebView2 menu never reaches a photo. Its own menu stays one click away.
-- Documents open in the app: spreadsheets and Word files render in an overlay instead of downloading. Rendering is local, the file is never uploaded.
+- Documents open in the app: spreadsheets and Word files render in an overlay instead of downloading, with a download button in the overlay for the times the file is wanted on disk. Rendering is local, the file is never uploaded, and the rendered document is confined to a sandboxed frame.
 - Camera and microphone permission for WhatsApp voice and video calls.
 - Persistent session: cookies, LocalStorage, IndexedDB, and service worker data live in a dedicated profile, so the QR code is scanned once.
 - Dark title bar and window frame matching the WhatsApp Web header.
@@ -98,6 +98,7 @@ Deleting that folder signs the session out and requires a new QR scan. Closing t
 | `app.manifest` | DPI awareness and common controls manifest |
 | `resource.rc`, `rsrc.syso` | Icon and manifest resources compiled into the executable |
 | `scripts/gen_icon.py` | Regenerates `icon.ico`, the only source that icon has |
+| `scripts/check_document_library.js` | Checks that the document libraries still publish their entry point on `window` |
 | `vendor/` | Vendored dependencies, including two local patches described below |
 
 ## Local vendor patches
@@ -114,6 +115,14 @@ Running `go mod vendor` deletes both. Restore them from Git if that happens.
 `web/injected.js` is evaluated by the host on every document, before the page scripts run. Host evaluated scripts are not subject to the Content Security Policy of WhatsApp Web, which is what makes it possible to load a document library at all.
 
 Do not disturb is handled here as well. Windows silences its own toasts, but WhatsApp Web rings through an audio element of its own that the system never sees, so the script drops any sound the page starts on its own while the active do not disturb profile is anything other than `Unrestricted`. Sound the user starts, a voice note for instance, always plays. A call ringtone counts as page started, so it is silent under do not disturb too.
+
+A received document is untrusted input, so both renderers write their output into an `iframe` carrying an empty `sandbox` attribute rather than into the page. Script in a crafted document therefore cannot run in the web.whatsapp.com origin, and no HTML sanitiser has to be kept correct for that to hold.
+
+Both document libraries are UMD bundles, and WhatsApp Web defines `module`, `exports`, and `define` on the page. Left alone, a bundle finds those and registers itself with the page module loader instead of the window, which for SheetJS means `window.XLSX` exists but is empty. `documentLibrary` in `assets.go` therefore evaluates each bundle inside a wrapper that hides those three names, and publishes `window.XLSX` by hand, since the wrapper makes the library's own `var` a local. `scripts/check_document_library.js` reproduces that page shape in a sandbox and fails if either entry point stops reaching the window:
+
+```
+node scripts/check_document_library.js
+```
 
 The script only reads and drives the WhatsApp Web DOM, since WhatsApp Web exposes no API. A redesign upstream can therefore break either feature. Every entry point fails silently and leaves the normal behaviour in place, so a broken selector costs a gesture, not a message.
 
