@@ -353,21 +353,32 @@
 
 	// ------------------------------------------------------- document view
 
-	var LIB_GLOBALS = { xlsx: 'XLSX', mammoth: 'mammoth' };
+	// A truthy global is not enough. A bundle that registered itself with the
+	// page module loader instead of the window still leaves an empty object
+	// behind, so the entry point itself is what gets polled.
+	var LIB_READY = {
+		xlsx: function () { return !!(window.XLSX && window.XLSX.read); },
+		mammoth: function () { return !!(window.mammoth && window.mammoth.convertToHtml); },
+	};
+	var loading = {};
 
 	function loadLibrary(name) {
-		var global = LIB_GLOBALS[name];
-		if (window[global]) return Promise.resolve();
+		var ready = LIB_READY[name];
+		if (ready()) return Promise.resolve();
+		if (loading[name]) return loading[name];
 		if (!window.waLoadLibrary) return Promise.reject(new Error('host bridge missing'));
 		window.waLoadLibrary(name);
-		return new Promise(function (resolve, reject) {
+		loading[name] = new Promise(function (resolve, reject) {
 			var deadline = Date.now() + 20000;
 			(function poll() {
-				if (window[global]) return resolve();
+				if (ready()) return resolve();
 				if (Date.now() > deadline) return reject(new Error(name + ' did not load'));
 				setTimeout(poll, 50);
 			})();
 		});
+		// A failed load must not poison the next attempt.
+		loading[name]['catch'](function () { loading[name] = null; });
+		return loading[name];
 	}
 
 	var overlay = null;
