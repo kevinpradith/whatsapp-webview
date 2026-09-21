@@ -394,6 +394,19 @@
 		overlay = null;
 	}
 
+	// A received document is untrusted input. It is rendered inside an empty
+	// sandbox, so nothing it carries can run as script in the WhatsApp Web
+	// origin, and no sanitiser has to be kept correct.
+	function documentFrame(css, html) {
+		var frame = style(document.createElement('iframe'), {
+			width: '100%', flex: '1 1 auto', minHeight: '0', border: '0',
+			borderRadius: '6px', background: '#ffffff',
+		});
+		frame.setAttribute('sandbox', '');
+		frame.srcdoc = '<!doctype html><meta charset="utf-8"><style>' + css + '</style>' + html;
+		return frame;
+	}
+
 	function showOverlay(name) {
 		closeOverlay();
 		overlay = style(document.createElement('div'), {
@@ -421,8 +434,8 @@
 		bar.append(title, close);
 
 		var body = style(document.createElement('div'), {
-			flex: '1 1 auto', overflow: 'auto', padding: '24px',
-			background: '#111b21',
+			flex: '1 1 auto', minHeight: '0', overflow: 'auto', padding: '24px',
+			background: '#111b21', display: 'flex', flexDirection: 'column',
 		});
 		body.textContent = 'Membuka ' + name + '...';
 
@@ -440,6 +453,13 @@
 		}
 	}, true);
 
+	var FRAME_FONT = 'system-ui, "Segoe UI", sans-serif';
+	var SHEET_CSS = 'body{margin:0;padding:12px;color:#111b21;background:#fff;font:13px ' + FRAME_FONT + '}' +
+		'table{border-collapse:collapse}td,th{border:1px solid #d9dbdc;padding:3px 8px}';
+	var WORD_CSS = 'body{margin:0 auto;max-width:820px;padding:48px 56px;color:#111b21;background:#fff;' +
+		'font:16px/1.6 ' + FRAME_FONT + '}img{max-width:100%}table{border-collapse:collapse}' +
+		'td,th{border:1px solid #d9dbdc;padding:4px 8px}';
+
 	function renderSheets(body, buffer) {
 		var book = window.XLSX.read(buffer, { type: 'array' });
 		body.textContent = '';
@@ -447,18 +467,12 @@
 		var tabs = style(document.createElement('div'), {
 			display: 'flex', gap: '8px', flexWrap: 'wrap', marginBottom: '16px',
 		});
-		var sheet = style(document.createElement('div'), {
-			background: '#ffffff', color: '#111b21', padding: '12px',
-			borderRadius: '6px', overflow: 'auto',
-		});
+		var sheet = null;
 
 		function show(name) {
-			sheet.innerHTML = window.XLSX.utils.sheet_to_html(book.Sheets[name]);
-			var table = sheet.querySelector('table');
-			if (table) style(table, { borderCollapse: 'collapse', fontSize: '13px' });
-			sheet.querySelectorAll('td, th').forEach(function (cell) {
-				style(cell, { border: '1px solid #d9dbdc', padding: '3px 8px' });
-			});
+			var next = documentFrame(SHEET_CSS, window.XLSX.utils.sheet_to_html(book.Sheets[name]));
+			if (sheet) sheet.replaceWith(next); else body.appendChild(next);
+			sheet = next;
 		}
 
 		book.SheetNames.forEach(function (name, index) {
@@ -477,23 +491,14 @@
 			tabs.appendChild(tab);
 		});
 
-		body.append(tabs, sheet);
+		body.appendChild(tabs);
 		if (book.SheetNames.length) show(book.SheetNames[0]);
 	}
 
 	function renderWord(body, buffer) {
 		return window.mammoth.convertToHtml({ arrayBuffer: buffer }).then(function (result) {
 			body.textContent = '';
-			var page = style(document.createElement('div'), {
-				background: '#ffffff', color: '#111b21', maxWidth: '820px',
-				margin: '0 auto', padding: '48px 56px', borderRadius: '4px',
-				lineHeight: '1.6',
-			});
-			page.innerHTML = result.value;
-			page.querySelectorAll('img').forEach(function (img) {
-				style(img, { maxWidth: '100%' });
-			});
-			body.appendChild(page);
+			body.appendChild(documentFrame(WORD_CSS, result.value));
 		});
 	}
 
