@@ -388,10 +388,26 @@
 		return el;
 	}
 
+	// The document being shown, and the copy of it this script owns.
+	var pending = null;
+
 	function closeOverlay() {
 		if (!overlay) return;
 		overlay.remove();
 		overlay = null;
+		if (pending && pending.url) URL.revokeObjectURL(pending.url);
+		pending = null;
+	}
+
+	// The click interception below swallows the normal download, so the
+	// overlay carries its own. It calls the original click, otherwise the
+	// anchor comes straight back through the override.
+	function saveDocument() {
+		if (!pending) return;
+		var anchor = document.createElement('a');
+		anchor.href = pending.url || pending.href;
+		anchor.download = pending.name;
+		anchorClick.call(anchor);
 	}
 
 	// A received document is untrusted input. It is rendered inside an empty
@@ -415,6 +431,9 @@
 			flexDirection: 'column', font: '14px system-ui, Segoe UI, sans-serif',
 			color: '#e9edef',
 		});
+		overlay.setAttribute('role', 'dialog');
+		overlay.setAttribute('aria-modal', 'true');
+		overlay.setAttribute('aria-label', name);
 
 		var bar = style(document.createElement('div'), {
 			display: 'flex', alignItems: 'center', gap: '12px',
@@ -430,8 +449,16 @@
 			fontSize: '22px', lineHeight: '1', cursor: 'pointer', padding: '2px 8px',
 		});
 		close.textContent = '×';
+		close.setAttribute('aria-label', 'Tutup');
 		close.onclick = closeOverlay;
-		bar.append(title, close);
+		var save = style(document.createElement('button'), {
+			background: '#00a884', border: '0', color: '#111b21', fontWeight: '500',
+			borderRadius: '14px', padding: '6px 14px', cursor: 'pointer',
+		});
+		save.textContent = 'Unduh';
+		save.setAttribute('aria-label', 'Unduh ' + name);
+		save.onclick = saveDocument;
+		bar.append(title, save, close);
 
 		var body = style(document.createElement('div'), {
 			flex: '1 1 auto', minHeight: '0', overflow: 'auto', padding: '24px',
@@ -504,8 +531,16 @@
 
 	function openDocument(href, name) {
 		var body = showOverlay(name);
+		var mine = { name: name, href: href, url: null };
+		pending = mine;
 		fetch(href)
-			.then(function (response) { return response.arrayBuffer(); })
+			.then(function (response) { return response.blob(); })
+			.then(function (blob) {
+				// WhatsApp Web revokes its own object URL once it believes the
+				// download is done, so the overlay saves a copy of its own.
+				if (mine === pending) mine.url = URL.createObjectURL(blob);
+				return blob.arrayBuffer();
+			})
 			.then(function (buffer) {
 				if (WORD_EXT.test(name)) {
 					return loadLibrary('mammoth').then(function () {
