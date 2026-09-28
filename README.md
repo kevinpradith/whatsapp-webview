@@ -97,7 +97,7 @@ Deleting that folder signs the session out and requires a new QR scan. Closing t
 | `icon.ico` | Application icon, embedded twice: as a Windows resource and through `go:embed` for toasts |
 | `app.manifest` | DPI awareness and common controls manifest |
 | `resource.rc`, `rsrc.syso` | Icon and manifest resources compiled into the executable |
-| `icon.png` | 1024x1024 source artwork for the icon |
+| `icon.png` | Source artwork for the icon |
 | `scripts/gen_icon.py` | Regenerates the multi-size `icon.ico` from `icon.png` (needs Pillow) |
 | `scripts/check_document_library.js` | Checks that the document libraries still publish their entry point on `window` |
 | `vendor/` | Vendored dependencies, including two local patches described below |
