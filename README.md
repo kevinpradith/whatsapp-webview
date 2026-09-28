@@ -71,7 +71,7 @@ GOOS=windows GOARCH=amd64 CGO_ENABLED=0 \
   go build -ldflags="-H windowsgui -s -w" -o WhatsApp.exe .
 ```
 
-`-H windowsgui` suppresses the console window, `-s -w` strips the symbol table and DWARF data. The icon and the application manifest are compiled in through the committed `rsrc.syso`, so regenerate that file only when `icon.ico`, `app.manifest`, or `resource.rc` change. The icon itself is produced by `scripts/gen_icon.py`.
+`-H windowsgui` suppresses the console window, `-s -w` strips the symbol table and DWARF data. The icon and the application manifest are compiled in through the committed `rsrc.syso`, so regenerate that file only when `icon.ico`, `app.manifest`, or `resource.rc` change. The icon itself is produced by `scripts/gen_icon.py` from `icon.png`.
 
 The result is a single self-contained executable: it needs no files beside it and writes only to its own profile directory.
 
@@ -97,7 +97,8 @@ Deleting that folder signs the session out and requires a new QR scan. Closing t
 | `icon.ico` | Application icon, embedded twice: as a Windows resource and through `go:embed` for toasts |
 | `app.manifest` | DPI awareness and common controls manifest |
 | `resource.rc`, `rsrc.syso` | Icon and manifest resources compiled into the executable |
-| `scripts/gen_icon.py` | Regenerates `icon.ico`, the only source that icon has |
+| `icon.png` | 1024x1024 source artwork for the icon |
+| `scripts/gen_icon.py` | Regenerates the multi-size `icon.ico` from `icon.png` (needs Pillow) |
 | `scripts/check_document_library.js` | Checks that the document libraries still publish their entry point on `window` |
 | `vendor/` | Vendored dependencies, including two local patches described below |
 
