@@ -1,0 +1,16 @@
+version: 2
+updates:
+  # Go modules are deliberately left out. vendor/github.com/jchv/go-webview2
+  # carries two hand-written patches (the ICoreWebView2_19 binding and the
+  # Chromium() accessor), and any automated module bump re-runs go mod vendor,
+  # which deletes them. Go dependencies are upgraded by hand and the patches
+  # re-applied. Security alerts for go.mod still arrive through Dependabot
+  # alerts; a security-update pull request that re-vendors will fail CI rather
+  # than merge silently.
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: monthly
+    groups:
+      actions:
+        patterns: ['*']
