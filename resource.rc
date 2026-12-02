@@ -1,2 +1,29 @@
 1 24 "app.manifest"
 2 ICON "icon.ico"
+3 ICON "icon-unread.ico"
+
+// FileDescription is the name Windows prints on a notification raised through
+// the tray icon, so it has to read as the app rather than as the file name.
+1 VERSIONINFO
+FILEVERSION 1,4,0,0
+PRODUCTVERSION 1,4,0,0
+FILEOS 0x40004
+FILETYPE 0x1
+BEGIN
+  BLOCK "StringFileInfo"
+  BEGIN
+    BLOCK "040904b0"
+    BEGIN
+      VALUE "FileDescription", "WhatsApp Desktop"
+      VALUE "FileVersion", "1.4.0"
+      VALUE "ProductName", "WhatsApp Desktop"
+      VALUE "ProductVersion", "1.4.0"
+      VALUE "OriginalFilename", "WhatsApp.exe"
+      VALUE "LegalCopyright", "Unofficial client for WhatsApp Web"
+    END
+  END
+  BLOCK "VarFileInfo"
+  BEGIN
+    VALUE "Translation", 0x409, 1200
+  END
+END

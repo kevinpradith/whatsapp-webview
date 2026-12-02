@@ -2,25 +2,17 @@ package main
 
 import (
 	"bytes"
-	_ "embed"
 	"log"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
 	"syscall"
 	"unsafe"
 
-	"github.com/go-toast/toast"
 	"github.com/jchv/go-webview2"
 	"golang.org/x/sys/windows"
 )
-
-// iconFile is the same icon the executable carries as a Windows resource.
-// Toast notifications can only reference an icon by path, so it is written
-// next to the profile at startup and the executable stays a single file.
-//
-//go:embed icon.ico
-var iconFile []byte
 
 var (
 	kernel32        = windows.NewLazySystemDLL("kernel32.dll")
@@ -37,7 +29,6 @@ const (
 	windowTitle = "WhatsApp Desktop"
 	appURL      = "https://web.whatsapp.com"
 	mutexName   = "WhatsAppDesktopSingleInstanceMutex"
-	userAgent   = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/133.0.0.0 Safari/537.36"
 
 	// DWM Window Attributes for Dark Theme
 	DWMWA_USE_IMMERSIVE_DARK_MODE_BEFORE_20H1 = 19
@@ -82,10 +73,15 @@ func setDarkWindowFrame(hwnd uintptr) {
 	)
 }
 
-func checkSingleInstance() (uintptr, bool) {
+// checkSingleInstance brings an already running copy forward, unless this
+// launch is the one at sign in, which must never pop a window up.
+func checkSingleInstance(quiet bool) (uintptr, bool) {
 	namePtr, _ := syscall.UTF16PtrFromString(mutexName)
 	handle, _, err := procCreateMutex.Call(0, 1, uintptr(unsafe.Pointer(namePtr)))
 	if err == windows.ERROR_ALREADY_EXISTS {
+		if quiet {
+			return handle, false
+		}
 		titlePtr, _ := syscall.UTF16PtrFromString(windowTitle)
 		hwnd, _, _ := procFindWindow.Call(0, uintptr(unsafe.Pointer(titlePtr)))
 		if hwnd != 0 {
@@ -112,14 +108,24 @@ func getUserDataDir() string {
 	return dir
 }
 
-// notificationIconPath materializes the embedded icon and returns its path.
-// An empty result is fine: toasts then fall back to the default icon.
-func notificationIconPath(userDataDir string) string {
-	path := filepath.Join(filepath.Dir(userDataDir), "icon.ico")
-	if err := os.WriteFile(path, iconFile, 0644); err != nil {
-		return ""
+// openExternal hands a link to the default browser. Only web and mail links
+// are accepted: the page decides what is passed here, and nothing it sends
+// may become a local file or a custom protocol handler.
+func openExternal(raw string) {
+	link, err := url.Parse(raw)
+	if err != nil {
+		return
 	}
-	return path
+	switch strings.ToLower(link.Scheme) {
+	case "http", "https":
+		if link.Host == "" {
+			return
+		}
+	case "mailto":
+	default:
+		return
+	}
+	_ = windows.ShellExecute(0, windows.StringToUTF16Ptr("open"), windows.StringToUTF16Ptr(link.String()), nil, nil, swShowNormal)
 }
 
 // Windows 11 keeps the do not disturb state in the cloud store, not in
@@ -179,26 +185,17 @@ func quietHoursData(entry string) []byte {
 	return buf[:size]
 }
 
-func showNativeNotification(title, message, iconPath string) {
-	notification := toast.Notification{
-		AppID:   "WhatsApp Desktop",
-		Title:   title,
-		Message: message,
-		Icon:    iconPath,
-	}
-	if !notificationsAllowed() {
-		notification.Audio = toast.Silent
-	}
-	_ = notification.Push()
-}
-
 func main() {
-	_, isSingle := checkSingleInstance()
+	inTray := startInTray()
+	_, isSingle := checkSingleInstance(inTray)
 	if !isSingle {
 		os.Exit(0)
 	}
 	userDataDir := getUserDataDir()
-	iconFullPath := notificationIconPath(userDataDir)
+	placementFile = placementPath(userDataDir)
+	// Releases up to 1.3 wrote the toast icon here; nothing reads it anymore.
+	_ = os.Remove(filepath.Join(filepath.Dir(userDataDir), "icon.ico"))
+	refreshAutostart()
 
 	opts := webview2.WebViewOptions{
 		Window:    nil,
@@ -223,18 +220,20 @@ func main() {
 	hwnd := uintptr(w.Window())
 	setDarkWindowFrame(hwnd)
 
-	w.SetTitle(windowTitle)
-	w.SetSize(1100, 750, webview2.HintNone)
-
-	// Closing or minimizing the window sends it to the tray instead of quitting.
+	// Closing the window sends it to the tray instead of quitting.
 	setupTray(w, hwnd)
 
-	// Bind native notification bridge
-	_ = w.Bind("sendNativeNotification", func(title, body string) {
-		go showNativeNotification(title, body, iconFullPath)
-	})
+	restorePlacement(hwnd, !inTray)
+	if inTray {
+		hideToTray(hwnd)
+	}
 
+	// Bound functions run on the UI thread, which the tray and taskbar calls
+	// below rely on.
+	_ = w.Bind("waNotify", showNotification)
 	_ = w.Bind("waNotificationsAllowed", notificationsAllowed)
+	_ = w.Bind("waSetUnread", setUnread)
+	_ = w.Bind("waOpenExternal", openExternal)
 
 	// Evaluate a document library on demand. Host evaluated scripts are not
 	// subject to the page Content Security Policy, unlike a page side eval.
@@ -246,42 +245,6 @@ func main() {
 		w.Dispatch(func() { w.Eval(source) })
 	})
 
-	// Inject JS: User-Agent spoofing + Notification API polyfill connecting to Go native Toast
-	initScript := `
-		// UserAgent override
-		Object.defineProperty(navigator, 'userAgent', {
-			get: () => '` + userAgent + `'
-		});
-		Object.defineProperty(navigator, 'appVersion', {
-			get: () => '` + userAgent + `'
-		});
-
-		// Native Notification Polyfill for Windows Desktop Toast
-		(function() {
-			window.Notification = function(title, options) {
-				options = options || {};
-				var body = options.body || '';
-				if (window.sendNativeNotification) {
-					window.sendNativeNotification(title, body);
-				}
-				this.title = title;
-				this.onclick = null;
-				this.onclose = null;
-				this.onerror = null;
-				this.onshow = null;
-			};
-			window.Notification.permission = 'granted';
-			window.Notification.requestPermission = function(callback) {
-				var p = Promise.resolve('granted');
-				if (typeof callback === 'function') {
-					callback('granted');
-				}
-				return p;
-			};
-		})();
-	`
-
-	w.Init(initScript)
 	w.Init(injectedScript)
 	w.Navigate(appURL)
 	w.Run()

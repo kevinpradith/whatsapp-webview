@@ -19,6 +19,7 @@ var (
 	procAppendMenu       = user32.NewProc("AppendMenuW")
 	procTrackPopupMenu   = user32.NewProc("TrackPopupMenu")
 	procDestroyMenu      = user32.NewProc("DestroyMenu")
+	procCheckMenuItem    = user32.NewProc("CheckMenuItem")
 	procGetCursorPos     = user32.NewProc("GetCursorPos")
 	procLoadImage        = user32.NewProc("LoadImageW")
 	procGetSystemMetrics = user32.NewProc("GetSystemMetrics")
@@ -58,8 +59,11 @@ const (
 	tpmRightButton  = 0x0002
 	tpmReturnCmd    = 0x0100
 	tpmBottomAlign  = 0x0020
+	mfChecked       = 0x0008
+	mfUnchecked     = 0x0000
 	menuIDOpen      = 1
 	menuIDQuit      = 2
+	menuIDAutostart = 3
 	trayTooltipText = "WhatsApp Desktop"
 )
 
@@ -98,6 +102,10 @@ var (
 	trayWndProcPtr uintptr
 	trayChromium   *edge.Chromium
 	webview19      *edge.ICoreWebView2_19
+	mainView       webview2.WebView
+	// taskbarCreatedMsg arrives when Explorer restarts, which drops every
+	// tray icon; the icon has to be added again or the app becomes unreachable.
+	taskbarCreatedMsg uintptr
 )
 
 // setMemoryUsageTargetLevel asks the WebView2 runtime to drop caches while the
@@ -118,6 +126,7 @@ func setMemoryUsageTargetLevel(level edge.COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL
 }
 
 func hideToTray(hwnd uintptr) {
+	savePlacement(hwnd)
 	procShowNormal.Call(hwnd, swHide)
 	setMemoryUsageTargetLevel(edge.COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_LOW)
 }
@@ -130,6 +139,7 @@ func restoreFromTray(hwnd uintptr) {
 }
 
 func quitFromTray(hwnd uintptr) {
+	savePlacement(hwnd)
 	procShellNotifyIcon.Call(nimDelete, uintptr(unsafe.Pointer(&trayData)))
 	if trayMenu != 0 {
 		procDestroyMenu.Call(trayMenu)
@@ -139,6 +149,12 @@ func quitFromTray(hwnd uintptr) {
 }
 
 func showTrayMenu(hwnd uintptr) {
+	check := uintptr(mfUnchecked)
+	if autostartEnabled() {
+		check = mfChecked
+	}
+	procCheckMenuItem.Call(trayMenu, menuIDAutostart, check)
+
 	var pt point
 	procGetCursorPos.Call(uintptr(unsafe.Pointer(&pt)))
 	// Required by TrackPopupMenu, otherwise the menu never dismisses.
@@ -155,6 +171,8 @@ func showTrayMenu(hwnd uintptr) {
 	switch cmd {
 	case menuIDOpen:
 		restoreFromTray(hwnd)
+	case menuIDAutostart:
+		setAutostart(!autostartEnabled())
 	case menuIDQuit:
 		quitFromTray(hwnd)
 	}
@@ -183,8 +201,16 @@ func trayWndProc(hwnd, msg, wp, lp uintptr) uintptr {
 			restoreFromTray(hwnd)
 		case wmRButtonUp:
 			showTrayMenu(hwnd)
+		case ninBalloonUserClick:
+			notificationClicked(hwnd)
 		}
 		return 0
+	}
+	if msg != 0 && msg == taskbarCreatedMsg {
+		procShellNotifyIcon.Call(nimAdd, uintptr(unsafe.Pointer(&trayData)))
+	}
+	if msg != 0 && msg == taskbarButtonCreatedMsg {
+		taskbarButtonCreated(hwnd)
 	}
 	r, _, _ := procCallWindowProc.Call(prevWndProc, hwnd, msg, wp, lp)
 	return r
@@ -202,6 +228,10 @@ func setupTray(w webview2.WebView, hwnd uintptr) {
 	cy, _, _ := procGetSystemMetrics.Call(smCySmIcon)
 	icon, _, _ := procLoadImage.Call(hinstance, appIconResID, imageIcon, cx, cy, lrShared)
 
+	mainView = w
+	loadBalloonIcon(hinstance)
+	taskbarCreatedMsg, _, _ = procRegisterWindowMsg.Call(uintptr(unsafe.Pointer(windows.StringToUTF16Ptr("TaskbarCreated"))))
+
 	trayData = notifyIconData{
 		CbSize:           uint32(unsafe.Sizeof(notifyIconData{})),
 		HWnd:             hwnd,
@@ -213,11 +243,14 @@ func setupTray(w webview2.WebView, hwnd uintptr) {
 	tip, _ := syscall.UTF16FromString(trayTooltipText)
 	copy(trayData.SzTip[:], tip)
 	procShellNotifyIcon.Call(nimAdd, uintptr(unsafe.Pointer(&trayData)))
+	setupBadge(hinstance)
 
 	trayMenu, _, _ = procCreatePopupMenu.Call()
 	openText, _ := syscall.UTF16PtrFromString("Buka WhatsApp")
+	autostartText, _ := syscall.UTF16PtrFromString("Jalankan saat Windows mulai")
 	quitText, _ := syscall.UTF16PtrFromString("Keluar")
 	procAppendMenu.Call(trayMenu, mfString, menuIDOpen, uintptr(unsafe.Pointer(openText)))
+	procAppendMenu.Call(trayMenu, mfString, menuIDAutostart, uintptr(unsafe.Pointer(autostartText)))
 	procAppendMenu.Call(trayMenu, mfSeparator, 0, 0)
 	procAppendMenu.Call(trayMenu, mfString, menuIDQuit, uintptr(unsafe.Pointer(quitText)))
 
