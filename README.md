@@ -1,14 +1,19 @@
 # WhatsApp Web View
 
-A lightweight Windows desktop client for [WhatsApp Web](https://web.whatsapp.com), written in Go on top of the Microsoft Edge WebView2 runtime. No Electron, no bundled browser: the executable is about 6 MB and reuses the WebView2 runtime that ships with Windows.
+A lightweight Windows desktop client for [WhatsApp Web](https://web.whatsapp.com), written in Go on top of the Microsoft Edge WebView2 runtime. No Electron, no bundled browser: the executable is under 5 MB and reuses the WebView2 runtime that ships with Windows.
 
-Forked from [Adytm404/whatsapp-web.view](https://github.com/Adytm404/whatsapp-web.view) and extended with a system tray, an idle memory mode, swipe to reply, an in-app document viewer, and a build that needs no C toolchain.
+Forked from [Adytm404/whatsapp-web.view](https://github.com/Adytm404/whatsapp-web.view) and extended with a system tray, an unread badge, an idle memory mode, swipe to reply, an in-app document viewer, and a build that needs no C toolchain.
 
 ## Features
 
 - Native WebView2 window rather than a bundled Chromium.
 - System tray: closing the window hides it to the tray, the app keeps running and keeps receiving messages. Minimizing behaves normally and keeps the taskbar button.
-- Windows toast notifications for incoming messages, silent while Windows is in do not disturb.
+- Windows notifications for incoming messages, raised through the tray icon, so no helper process starts per message. Clicking one opens the chat it is about. Silent while Windows is in do not disturb.
+- Unread count: a number on the taskbar button and a red dot on the tray icon, with the count in the tray tooltip.
+- Links to other sites open in the default browser instead of a bare popup window. WhatsApp links such as group invites stay in the app.
+- Start with Windows, optional, from the tray menu: the app starts hidden in the tray at sign in.
+- The window comes back at the size, position and maximized state it was left in.
+- Stickers with sound: an attach menu entry turns a video into an animated sticker that plays its sound, in one step, or puts an audio clip on the next sticker sent in that chat. WhatsApp Web plays these stickers but offers no way to make them.
 - Swipe to reply: drag a message to the right, or swipe two fingers across it on a touchpad, to open the reply composer.
 - Right click an image for a copy entry: WhatsApp Web swallows the right click, so the WebView2 menu never reaches a photo. Its own menu stays one click away.
 - Documents open in the app: spreadsheets and Word files render in an overlay instead of downloading, with a download button in the overlay for the times the file is wanted on disk. Rendering is local, the file is never uploaded, and the rendered document is confined to a sandboxed frame.
@@ -45,11 +50,15 @@ Run `WhatsApp.exe`, scan the QR code, and allow camera and microphone access whe
 | Close the window | Hides to the tray, the app keeps running |
 | Minimize the window | Stays on the taskbar, memory target drops |
 | Left click the tray icon | Restores the window |
-| Right click the tray icon | Menu with open and quit |
+| Right click the tray icon | Menu with open, start with Windows, and quit |
+| Click a message notification | Restores the window on that chat |
+| Click a link to another site | Opens it in the default browser |
 | Run the executable again | Restores the running instance |
 | Drag a message right, or two-finger swipe it | Replies to that message |
 | Click an `.xlsx`, `.xls`, `.csv` or `.docx` attachment | Opens it in an overlay, `Esc` closes it |
 | Right click an image | Copy it to the clipboard, or fall through to the WhatsApp menu |
+| Attach, then Sticker bersuara, then a video | Sends it as an animated sticker with its sound, cut to 10 seconds |
+| Attach, then Sticker bersuara, then an audio file | The next sticker sent in that chat carries the sound, up to 30 seconds; Batal on the notice drops it |
 | Turn on Windows do not disturb | Incoming messages arrive without a sound |
 
 Quitting is only available from the tray menu, which is what keeps notifications arriving after the window is closed.
@@ -71,7 +80,7 @@ GOOS=windows GOARCH=amd64 CGO_ENABLED=0 \
   go build -ldflags="-H windowsgui -s -w" -o WhatsApp.exe .
 ```
 
-`-H windowsgui` suppresses the console window, `-s -w` strips the symbol table and DWARF data. The icon and the application manifest are compiled in through the committed `rsrc.syso`, so regenerate that file only when `icon.ico`, `app.manifest`, or `resource.rc` change. The icon itself is produced by `scripts/gen_icon.py` from `icon.png`.
+`-H windowsgui` suppresses the console window, `-s -w` strips the symbol table and DWARF data. The icon and the application manifest are compiled in through the committed `rsrc.syso`, so regenerate that file only when `icon.ico`, `icon-unread.ico`, `app.manifest`, or `resource.rc` change, with `x86_64-w64-mingw32-windres -O coff -i resource.rc -o rsrc.syso`. Both icons are produced by `scripts/gen_icon.py` from `icon.png`.
 
 The result is a single self-contained executable: it needs no files beside it and writes only to its own profile directory.
 
@@ -83,22 +92,28 @@ The WebView2 profile is stored at:
 %APPDATA%\WhatsAppDesktopLight\UserData
 ```
 
-Deleting that folder signs the session out and requires a new QR scan. Closing the app never clears it.
+Deleting that folder signs the session out and requires a new QR scan. Closing the app never clears it. The window position is kept beside it in `%APPDATA%\WhatsAppDesktopLight\window.bin`.
+
+Start with Windows writes one value, `WhatsAppDesktopLight`, under `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`, pointing at the executable with `--tray`. Unticking it in the tray menu removes the value.
 
 ## Repository layout
 
 | Path | Purpose |
 | --- | --- |
-| `main.go` | Window creation, dark frame, session profile, notification bridge |
-| `tray.go` | Tray icon, window procedure subclass, WebView2 memory usage target |
+| `main.go` | Window creation, dark frame, session profile, page bridges, external links |
+| `tray.go` | Tray icon and menu, window procedure subclass, WebView2 memory usage target |
+| `notify.go` | Notifications through the tray icon, and their click |
+| `badge.go` | Unread count on the taskbar button and the tray icon |
+| `window.go` | Window placement memory and start with Windows |
 | `assets.go` | Embeds the injected script and the two document libraries |
-| `web/injected.js` | Page script: swipe to reply and the document overlay |
+| `web/injected.js` | Page script: notifications, unread count, links, swipe to reply, document overlay |
 | `web/vendor/` | Third-party browser libraries, unmodified, listed below |
-| `icon.ico` | Application icon, embedded twice: as a Windows resource and through `go:embed` for toasts |
+| `icon.ico` | Application icon, embedded as a Windows resource |
+| `icon-unread.ico` | Tray icon shown while chats are unread |
 | `app.manifest` | DPI awareness and common controls manifest |
-| `resource.rc`, `rsrc.syso` | Icon and manifest resources compiled into the executable |
+| `resource.rc`, `rsrc.syso` | Icon, manifest and version resources compiled into the executable |
 | `icon.png` | Source artwork for the icon |
-| `scripts/gen_icon.py` | Regenerates the multi-size `icon.ico` from `icon.png` (needs Pillow) |
+| `scripts/gen_icon.py` | Regenerates both multi-size icons from `icon.png` (needs Pillow) |
 | `scripts/check_document_library.js` | Checks that the document libraries still publish their entry point on `window` |
 | `vendor/` | Vendored dependencies, including two local patches described below |
 
@@ -115,7 +130,15 @@ Running `go mod vendor` deletes both. Restore them from Git if that happens.
 
 `web/injected.js` is evaluated by the host on every document, before the page scripts run. Host evaluated scripts are not subject to the Content Security Policy of WhatsApp Web, which is what makes it possible to load a document library at all.
 
-Do not disturb is handled here as well. Windows silences its own toasts, but WhatsApp Web rings through an audio element of its own that the system never sees, so the script drops any sound the page starts on its own while the active do not disturb profile is anything other than `Unrestricted`. Sound the user starts, a voice note for instance, always plays. A call ringtone counts as page started, so it is silent under do not disturb too.
+Notifications are handled here too. The page script replaces `window.Notification` and hands each one to the host, which shows it as a tray balloon; Windows 10 and 11 render that as an ordinary notification under the name in the executable's `FileDescription`. A click on it reaches the window procedure as `NIN_BALLOONUSERCLICK`, and the host fires `click` on the latest notification object, which is where WhatsApp Web opens the chat. Earlier releases went through `go-toast`, which wrote a PowerShell script to the temp folder and started PowerShell for every message.
+
+The unread count comes from the document title, which WhatsApp Web prefixes with `(n)`. The taskbar number is drawn at run time and set through `ITaskbarList3::SetOverlayIcon`; the tray switches to `icon-unread.ico`, because a window closed to the tray has no taskbar button.
+
+Do not disturb is handled here as well. Windows silences its own notifications, but WhatsApp Web rings through an audio element of its own that the system never sees, so the script drops the page's own alert sounds, the ones it loads from an `http` or `https` address, while the active do not disturb profile is anything other than `Unrestricted`. Media from a chat, which plays from a `blob:` address, always plays: a voice note, a video, a sticker's sound. A call ringtone is one of the alert sounds, so it is silent under do not disturb too.
+
+WhatsApp Web has a race in its media cache: a sticker's decrypted sound is handed to a worker, which takes the buffer, before the cache write has copied it, so Cache Storage keeps an empty entry and every later play fails with "Couldn't play sticker sound". The script refuses empty writes to that cache and treats an empty entry already there as missing, so the sound is downloaded again.
+
+Stickers with sound are sent by WhatsApp's own code, reached through its module loader, because making them is switched off on the server for WhatsApp Web. Audio is decoded by the browser and encoded to Ogg Opus with WebCodecs and a small Ogg writer in the script. A video becomes an animated WebP: frames at 12 per second, fitted inside 512 by 512 pixels, each written by the canvas WebP encoder and joined into one animation, with quality and then frame rate lowered until the file fits WhatsApp's 500 KB sticker limit.
 
 A received document is untrusted input, so both renderers write their output into an `iframe` carrying an empty `sandbox` attribute rather than into the page. Script in a crafted document therefore cannot run in the web.whatsapp.com origin, and no HTML sanitiser has to be kept correct for that to hold.
 
@@ -125,7 +148,7 @@ Both document libraries are UMD bundles, and WhatsApp Web defines `module`, `exp
 node scripts/check_document_library.js
 ```
 
-The script only reads and drives the WhatsApp Web DOM, since WhatsApp Web exposes no API. A redesign upstream can therefore break either feature. Every entry point fails silently and leaves the normal behaviour in place, so a broken selector costs a gesture, not a message.
+Apart from stickers with sound, the script only reads and drives the WhatsApp Web DOM, since WhatsApp Web exposes no API. A redesign upstream can therefore break any feature, and an update to WhatsApp's internal modules can break stickers with sound. Every entry point fails silently or with a notice and leaves the normal behaviour in place, so a broken selector costs a gesture, not a message.
 
 ## Third-party libraries
 
