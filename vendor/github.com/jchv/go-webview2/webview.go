@@ -103,10 +103,6 @@ func NewWithOptions(options WebViewOptions) WebView {
 	chromium.MessageCallback = w.msgcb
 	chromium.DataPath = options.DataPath
 	chromium.SetPermission(edge.CoreWebView2PermissionKindClipboardRead, edge.CoreWebView2PermissionStateAllow)
-	// WhatsApp Web uses WebRTC for voice and video calls.
-	chromium.SetPermission(edge.CoreWebView2PermissionKindCamera, edge.CoreWebView2PermissionStateAllow)
-	chromium.SetPermission(edge.CoreWebView2PermissionKindMicrophone, edge.CoreWebView2PermissionStateAllow)
-	chromium.SetPermission(edge.CoreWebView2PermissionKindNotifications, edge.CoreWebView2PermissionStateAllow)
 
 	w.browser = chromium
 	w.mainthread, _, _ = w32.Kernel32GetCurrentThreadID.Call()
@@ -483,12 +479,4 @@ func (w *webview) Bind(name string, f interface{}) error {
 	})()`)
 
 	return nil
-}
-
-// Chromium exposes the embedded WebView2 browser so the host application can
-// call runtime interfaces this package does not wrap. It returns nil when the
-// webview is not backed by the Chromium browser.
-func (w *webview) Chromium() *edge.Chromium {
-	chromium, _ := w.browser.(*edge.Chromium)
-	return chromium
 }
