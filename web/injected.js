@@ -14,10 +14,12 @@
 //      video into an animated sticker with its sound
 //  10. the chat menu can show a chat's unread messages without opening it,
 //      so the sender gets no read receipt
+//  11. a phone number can be opened as a chat without saving the contact,
+//      from Ctrl+Shift+O or the tray menu
 //
 // Almost everything here talks to the page through its own DOM, so WhatsApp
-// Web redesigns can break it; sound stickers and peeking also call its
-// internal modules.
+// Web redesigns can break it; sound stickers, peeking and chat to number
+// also call its internal modules.
 // Every entry point fails silently and leaves the normal behaviour intact.
 (function () {
 	'use strict';
@@ -1665,5 +1667,121 @@
 		e.stopImmediatePropagation();
 		e.preventDefault();
 		closePeek();
+	}, true);
+
+	// --------------------------------------------------------- chat to number
+
+	// Opens a chat with any number, saved as a contact or not, through the same
+	// lookup WhatsApp's own search uses for unknown numbers: it asks the server
+	// whether the number has WhatsApp and creates the chat when it does.
+	// A number starting with 0 is read as Indonesian, as on a local phone.
+	var numberOverlay = null;
+
+	function normalizeNumber(text) {
+		var digits = String(text || '').replace(/[^\d]/g, '');
+		if (/^0/.test(digits)) digits = '62' + digits.replace(/^0+/, '');
+		return digits.length >= 8 && digits.length <= 15 ? digits : '';
+	}
+
+	function closeNumberDialog() {
+		if (!numberOverlay) return;
+		numberOverlay.remove();
+		numberOverlay = null;
+	}
+
+	function openNumberChat(digits) {
+		return Promise.resolve(waModule('WAWebContactlessChatUtils').queryExistsAndGetChat('+' + digits)).then(function (found) {
+			if (!found || !found.wid) throw new Error('Nomor +' + digits + ' tidak terdaftar di WhatsApp.');
+			if (found.chat) return found.chat;
+			return Promise.resolve(waModule('WAWebFindChatAction').findOrCreateLatestChat(found.wid, 'newChatFlow')).then(function (result) {
+				return result && result.chat;
+			});
+		}).then(function (chat) {
+			if (!chat) throw new Error('Chat tidak bisa dibuat.');
+			return waModule('WAWebCmd').Cmd.openChatBottom({ chat: chat });
+		});
+	}
+
+	function showNumberDialog() {
+		if (numberOverlay) return;
+		numberOverlay = style(document.createElement('div'), {
+			position: 'fixed', inset: '0', zIndex: '2147483647', background: 'rgba(11, 20, 26, 0.7)',
+			display: 'flex', alignItems: 'flex-start', justifyContent: 'center', paddingTop: '18vh',
+			font: '14px system-ui, Segoe UI, sans-serif', color: '#e9edef',
+		});
+		numberOverlay.setAttribute('role', 'dialog');
+		numberOverlay.setAttribute('aria-modal', 'true');
+		numberOverlay.setAttribute('aria-label', 'Chat ke nomor');
+		var form = style(document.createElement('form'), {
+			width: 'min(380px, 90vw)', background: '#202c33', borderRadius: '10px', padding: '18px',
+			display: 'flex', flexDirection: 'column', gap: '10px', boxShadow: '0 8px 32px rgba(0, 0, 0, 0.6)',
+		});
+		var label = style(document.createElement('label'), { fontWeight: '500' });
+		label.textContent = 'Chat ke nomor (tanpa simpan kontak)';
+		var input = style(document.createElement('input'), {
+			background: '#2a3942', border: '0', borderRadius: '8px', color: '#e9edef', padding: '10px 12px', font: 'inherit',
+			outline: 'none',
+		});
+		input.type = 'tel';
+		input.placeholder = '0812 3456 7890 atau +1 555 0100';
+		input.autocomplete = 'off';
+		label.htmlFor = input.id = 'wa-number-input';
+		var selected = String(window.getSelection ? window.getSelection() : '').trim();
+		if (normalizeNumber(selected) && /^\+?[\d\s().-]+$/.test(selected)) input.value = selected;
+		var status = style(document.createElement('div'), { fontSize: '13px', color: '#8696a0', minHeight: '18px' });
+		status.textContent = 'Nomor berawalan 0 dianggap nomor Indonesia (+62).';
+		var row = style(document.createElement('div'), { display: 'flex', justifyContent: 'flex-end', gap: '8px' });
+		var cancel = style(document.createElement('button'), {
+			background: 'transparent', border: '0', color: '#00a884', padding: '8px 12px', cursor: 'pointer', font: 'inherit',
+		});
+		cancel.type = 'button';
+		cancel.textContent = 'Batal';
+		cancel.onclick = closeNumberDialog;
+		var submit = style(document.createElement('button'), {
+			background: '#00a884', border: '0', color: '#111b21', borderRadius: '18px', padding: '8px 16px', cursor: 'pointer',
+			font: 'inherit', fontWeight: '500',
+		});
+		submit.type = 'submit';
+		submit.textContent = 'Buka chat';
+		row.append(cancel, submit);
+		form.append(label, input, status, row);
+		form.onsubmit = function (e) {
+			e.preventDefault();
+			var digits = normalizeNumber(input.value);
+			if (!digits) {
+				status.style.color = '#f15c6d';
+				status.textContent = 'Nomornya belum lengkap.';
+				return;
+			}
+			submit.disabled = true;
+			status.style.color = '#8696a0';
+			status.textContent = 'Mengecek +' + digits + '...';
+			openNumberChat(digits).then(closeNumberDialog, function (err) {
+				submit.disabled = false;
+				status.style.color = '#f15c6d';
+				status.textContent = err && err.message ? err.message : String(err);
+			});
+		};
+		numberOverlay.appendChild(form);
+		numberOverlay.onclick = function (e) { if (e.target === numberOverlay) closeNumberDialog(); };
+		document.body.appendChild(numberOverlay);
+		input.focus();
+	}
+	window.__waChatToNumber = showNumberDialog;
+
+	// Ctrl+Shift+O is free in WhatsApp's own shortcut list. Escape is caught
+	// ahead of WhatsApp, whose own Escape handling closes the open chat.
+	window.addEventListener('keydown', function (e) {
+		if (numberOverlay && e.key === 'Escape') {
+			e.stopImmediatePropagation();
+			e.preventDefault();
+			closeNumberDialog();
+			return;
+		}
+		if (e.ctrlKey && e.shiftKey && !e.altKey && (e.key === 'O' || e.key === 'o')) {
+			e.stopImmediatePropagation();
+			e.preventDefault();
+			showNumberDialog();
+		}
 	}, true);
 })();

@@ -64,6 +64,7 @@ const (
 	menuIDOpen      = 1
 	menuIDQuit      = 2
 	menuIDAutostart = 3
+	menuIDNumber    = 5
 	trayTooltipText = "WhatsApp Desktop"
 )
 
@@ -173,6 +174,11 @@ func showTrayMenu(hwnd uintptr) {
 		restoreFromTray(hwnd)
 	case menuIDAutostart:
 		setAutostart(!autostartEnabled())
+	case menuIDNumber:
+		restoreFromTray(hwnd)
+		if mainView != nil {
+			mainView.Eval("window.__waChatToNumber && window.__waChatToNumber()")
+		}
 	case menuIDQuit:
 		quitFromTray(hwnd)
 	}
@@ -249,7 +255,9 @@ func setupTray(w webview2.WebView, hwnd uintptr) {
 	openText, _ := syscall.UTF16PtrFromString("Buka WhatsApp")
 	autostartText, _ := syscall.UTF16PtrFromString("Jalankan saat Windows mulai")
 	quitText, _ := syscall.UTF16PtrFromString("Keluar")
+	numberText, _ := syscall.UTF16PtrFromString("Chat ke nomor...")
 	procAppendMenu.Call(trayMenu, mfString, menuIDOpen, uintptr(unsafe.Pointer(openText)))
+	procAppendMenu.Call(trayMenu, mfString, menuIDNumber, uintptr(unsafe.Pointer(numberText)))
 	procAppendMenu.Call(trayMenu, mfString, menuIDAutostart, uintptr(unsafe.Pointer(autostartText)))
 	procAppendMenu.Call(trayMenu, mfSeparator, 0, 0)
 	procAppendMenu.Call(trayMenu, mfString, menuIDQuit, uintptr(unsafe.Pointer(quitText)))

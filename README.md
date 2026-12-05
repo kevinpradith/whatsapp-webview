@@ -15,6 +15,7 @@ Forked from [Adytm404/whatsapp-web.view](https://github.com/Adytm404/whatsapp-we
 - The window comes back at the size, position and maximized state it was left in.
 - Stickers with sound: an attach menu entry turns a video into an animated sticker that plays its sound, in one step, or puts an audio clip on the next sticker sent in that chat. WhatsApp Web plays these stickers but offers no way to make them.
 - Peek at unread messages: right click a chat for Intip tanpa centang biru, which shows its unread messages, photos, videos and voice notes included, without opening the chat. No read receipt goes out, in groups too, and the chat stays unread on every device. View once messages are left to the phone.
+- Chat with a number that is not saved as a contact: `Ctrl+Shift+O`, or Chat ke nomor in the tray menu. A number starting with 0 is read as Indonesian.
 - Swipe to reply: drag a message to the right, or swipe two fingers across it on a touchpad, to open the reply composer.
 - Right click an image for a copy entry: WhatsApp Web swallows the right click, so the WebView2 menu never reaches a photo. Its own menu stays one click away.
 - Documents open in the app: spreadsheets and Word files render in an overlay instead of downloading, with a download button in the overlay for the times the file is wanted on disk. Rendering is local, the file is never uploaded, and the rendered document is confined to a sandboxed frame.
@@ -51,7 +52,7 @@ Run `WhatsApp.exe`, scan the QR code, and allow camera and microphone access whe
 | Close the window | Hides to the tray, the app keeps running |
 | Minimize the window | Stays on the taskbar, memory target drops |
 | Left click the tray icon | Restores the window |
-| Right click the tray icon | Menu with open, start with Windows, and quit |
+| Right click the tray icon | Menu with open, chat to a number, start with Windows, and quit |
 | Click a message notification | Restores the window on that chat |
 | Click a link to another site | Opens it in the default browser |
 | Run the executable again | Restores the running instance |
@@ -61,6 +62,7 @@ Run `WhatsApp.exe`, scan the QR code, and allow camera and microphone access whe
 | Attach, then Sticker bersuara, then a video | Sends it as an animated sticker with its sound, cut to 10 seconds |
 | Attach, then Sticker bersuara, then an audio file | The next sticker sent in that chat carries the sound, up to 30 seconds; Batal on the notice drops it |
 | Right click a chat, then Intip tanpa centang biru | Shows its unread messages without opening it; no read receipt is sent |
+| `Ctrl+Shift+O`, or Chat ke nomor in the tray menu | Opens a chat with a phone number, saved as a contact or not |
 | Turn on Windows do not disturb | Incoming messages arrive without a sound |
 
 Quitting is only available from the tray menu, which is what keeps notifications arriving after the window is closed.
@@ -143,6 +145,8 @@ WhatsApp Web has a race in its media cache: a sticker's decrypted sound is hande
 Stickers with sound are sent by WhatsApp's own code, reached through its module loader, because making them is switched off on the server for WhatsApp Web. Audio is decoded by the browser and encoded to Ogg Opus with WebCodecs and a small Ogg writer in the script. A video becomes an animated WebP: frames at 12 per second, fitted inside 512 by 512 pixels, each written by the canvas WebP encoder and joined into one animation, with quality and then frame rate lowered until the file fits WhatsApp's 500 KB sticker limit.
 
 Peeking relies on when read receipts are sent: WhatsApp Web sends them when its conversation view opens a chat, not when a message arrives. The peek panel reads the unread messages from WhatsApp's own message store and decrypts their media through its download manager, so the chat is never opened; voice notes play in a plain audio element, which sends no played receipt. The menu entry is added by catching the page's assignment of its module define function and wrapping the chat menu module as it is defined. The wrapper keeps the factory's declared parameter count, because the loader decides from that count which extra modules to pass in.
+
+Chat to a number uses the lookup WhatsApp Web runs for unknown numbers in its own search, which asks the server whether the number has WhatsApp before the chat is created.
 
 A received document is untrusted input, so both renderers write their output into an `iframe` carrying an empty `sandbox` attribute rather than into the page. Script in a crafted document therefore cannot run in the web.whatsapp.com origin, and no HTML sanitiser has to be kept correct for that to hold.
 
