@@ -16,6 +16,7 @@ Forked from [Adytm404/whatsapp-web.view](https://github.com/Adytm404/whatsapp-we
 - Stickers with sound: an attach menu entry turns a video into an animated sticker that plays its sound, in one step, or puts an audio clip on the next sticker sent in that chat. WhatsApp Web plays these stickers but offers no way to make them.
 - Peek at unread messages: right click a chat for Intip tanpa centang biru, which shows its unread messages, photos, videos and voice notes included, without opening the chat. No read receipt goes out, in groups too, and the chat stays unread on every device. View once messages are left to the phone.
 - Chat with a number that is not saved as a contact: `Ctrl+Shift+O`, or Chat ke nomor in the tray menu. A number starting with 0 is read as Indonesian.
+- A second account: Buka akun kedua in the tray menu starts a separate copy with its own session, window, tray icon and start with Windows entry.
 - Swipe to reply: drag a message to the right, or swipe two fingers across it on a touchpad, to open the reply composer.
 - Right click an image for a copy entry: WhatsApp Web swallows the right click, so the WebView2 menu never reaches a photo. Its own menu stays one click away.
 - Documents open in the app: spreadsheets and Word files render in an overlay instead of downloading, with a download button in the overlay for the times the file is wanted on disk. Rendering is local, the file is never uploaded, and the rendered document is confined to a sandboxed frame.
@@ -23,7 +24,7 @@ Forked from [Adytm404/whatsapp-web.view](https://github.com/Adytm404/whatsapp-we
 - Persistent session: cookies, LocalStorage, IndexedDB, and service worker data live in a dedicated profile, so the QR code is scanned once.
 - Dark title bar and window frame matching the WhatsApp Web header.
 - Lowered WebView2 memory usage target while the window is hidden.
-- Single instance: launching the executable again restores the running window instead of starting a second copy.
+- Single instance per account: launching the executable again restores the running window instead of starting a second copy.
 - Per-monitor DPI awareness.
 
 ## Requirements
@@ -52,7 +53,7 @@ Run `WhatsApp.exe`, scan the QR code, and allow camera and microphone access whe
 | Close the window | Hides to the tray, the app keeps running |
 | Minimize the window | Stays on the taskbar, memory target drops |
 | Left click the tray icon | Restores the window |
-| Right click the tray icon | Menu with open, chat to a number, start with Windows, and quit |
+| Right click the tray icon | Menu with open, chat to a number, start with Windows, the other account, and quit |
 | Click a message notification | Restores the window on that chat |
 | Click a link to another site | Opens it in the default browser |
 | Run the executable again | Restores the running instance |
@@ -63,9 +64,12 @@ Run `WhatsApp.exe`, scan the QR code, and allow camera and microphone access whe
 | Attach, then Sticker bersuara, then an audio file | The next sticker sent in that chat carries the sound, up to 30 seconds; Batal on the notice drops it |
 | Right click a chat, then Intip tanpa centang biru | Shows its unread messages without opening it; no read receipt is sent |
 | `Ctrl+Shift+O`, or Chat ke nomor in the tray menu | Opens a chat with a phone number, saved as a contact or not |
+| Tray menu, Buka akun kedua | Starts a second account in its own window, signed in with its own QR code |
 | Turn on Windows do not disturb | Incoming messages arrive without a sound |
 
 Quitting is only available from the tray menu, which is what keeps notifications arriving after the window is closed.
+
+Each account keeps its data in a folder of its own: the main account in `%APPDATA%\WhatsAppDesktopLight\UserData`, an account started with `--profile=<name>` in `%APPDATA%\WhatsAppDesktopLight\Profiles\<name>\UserData`. Buka akun kedua starts the profile `2`.
 
 ## Build from source
 

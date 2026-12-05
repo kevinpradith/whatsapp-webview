@@ -25,11 +25,13 @@ const (
 
 	wpfRestoreToMaximized = 2
 
-	runKey       = `SOFTWARE\Microsoft\Windows\CurrentVersion\Run`
-	runValueName = "WhatsAppDesktopLight"
-	trayFlag     = "--tray"
-	regSz        = 1
+	runKey   = `SOFTWARE\Microsoft\Windows\CurrentVersion\Run`
+	trayFlag = "--tray"
+	regSz    = 1
 )
+
+// Each account profile has its own sign in entry.
+var runValueName = "WhatsAppDesktopLight" + profileTag()
 
 // windowPlacement mirrors WINDOWPLACEMENT.
 type windowPlacement struct {
@@ -103,7 +105,7 @@ func executablePath() string {
 }
 
 func runCommand() string {
-	return `"` + executablePath() + `" ` + trayFlag
+	return `"` + executablePath() + `" ` + trayFlag + profileArg()
 }
 
 func autostartEnabled() bool {

@@ -64,9 +64,11 @@ const (
 	menuIDOpen      = 1
 	menuIDQuit      = 2
 	menuIDAutostart = 3
+	menuIDAccount   = 4
 	menuIDNumber    = 5
-	trayTooltipText = "WhatsApp Desktop"
 )
+
+var trayTooltipText = "WhatsApp Desktop" + profileSuffix()
 
 // notifyIconData mirrors NOTIFYICONDATAW. Only the message, icon and tooltip
 // fields are used; the rest exists so cbSize matches what the shell expects.
@@ -174,6 +176,8 @@ func showTrayMenu(hwnd uintptr) {
 		restoreFromTray(hwnd)
 	case menuIDAutostart:
 		setAutostart(!autostartEnabled())
+	case menuIDAccount:
+		openOtherAccount()
 	case menuIDNumber:
 		restoreFromTray(hwnd)
 		if mainView != nil {
@@ -258,7 +262,9 @@ func setupTray(w webview2.WebView, hwnd uintptr) {
 	numberText, _ := syscall.UTF16PtrFromString("Chat ke nomor...")
 	procAppendMenu.Call(trayMenu, mfString, menuIDOpen, uintptr(unsafe.Pointer(openText)))
 	procAppendMenu.Call(trayMenu, mfString, menuIDNumber, uintptr(unsafe.Pointer(numberText)))
+	accountText, _ := syscall.UTF16PtrFromString(otherAccountLabel())
 	procAppendMenu.Call(trayMenu, mfString, menuIDAutostart, uintptr(unsafe.Pointer(autostartText)))
+	procAppendMenu.Call(trayMenu, mfString, menuIDAccount, uintptr(unsafe.Pointer(accountText)))
 	procAppendMenu.Call(trayMenu, mfSeparator, 0, 0)
 	procAppendMenu.Call(trayMenu, mfString, menuIDQuit, uintptr(unsafe.Pointer(quitText)))
 

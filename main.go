@@ -25,10 +25,15 @@ var (
 	procDwmSetAttr  = dwmapi.NewProc("DwmSetWindowAttribute")
 )
 
+// The title, mutex and tray text carry the account profile, so a second
+// account runs as its own window next to the first; see profile.go.
+var (
+	windowTitle = "WhatsApp Desktop" + profileSuffix()
+	mutexName   = "WhatsAppDesktopSingleInstanceMutex" + profileTag()
+)
+
 const (
-	windowTitle = "WhatsApp Desktop"
-	appURL      = "https://web.whatsapp.com"
-	mutexName   = "WhatsAppDesktopSingleInstanceMutex"
+	appURL = "https://web.whatsapp.com"
 
 	// DWM Window Attributes for Dark Theme
 	DWMWA_USE_IMMERSIVE_DARK_MODE_BEFORE_20H1 = 19
@@ -104,6 +109,9 @@ func getUserDataDir() string {
 		}
 	}
 	dir := filepath.Join(configDir, "WhatsAppDesktopLight", "UserData")
+	if profile != "" {
+		dir = filepath.Join(configDir, "WhatsAppDesktopLight", "Profiles", profile, "UserData")
+	}
 	_ = os.MkdirAll(dir, 0755)
 	return dir
 }
