@@ -16,10 +16,11 @@
 //      so the sender gets no read receipt
 //  11. a phone number can be opened as a chat without saving the contact,
 //      from Ctrl+Shift+O or the tray menu
+//  12. the chat list marks contacts that are online right now
 //
 // Almost everything here talks to the page through its own DOM, so WhatsApp
-// Web redesigns can break it; sound stickers, peeking and chat to number
-// also call its internal modules.
+// Web redesigns can break it; sound stickers, peeking, chat to number and
+// online marks also call its internal modules.
 // Every entry point fails silently and leaves the normal behaviour intact.
 (function () {
 	'use strict';
@@ -1784,4 +1785,80 @@
 			showNumberDialog();
 		}
 	}, true);
+
+	// ---------------------------------------------------------- online marks
+
+	// WhatsApp Web only learns who is online for chats it subscribed to, which
+	// it does when a chat is opened. The visible one-to-one rows of the chat
+	// list are subscribed the same way, and a green dot goes on the picture of
+	// each contact online now. Contacts who hide their online status never
+	// show one. Groups are left alone.
+	var ONLINE_TICK_MS = 3000;
+	var ONLINE_RESUBSCRIBE_MS = 5 * 60 * 1000;
+	var onlineSubscribed = {};
+
+	function rowChat(row) {
+		var cell = row.querySelector('[role="gridcell"]') || row;
+		var key = Object.keys(cell).find(function (k) { return k.indexOf('__reactFiber$') === 0; });
+		for (var fiber = key && cell[key], depth = 0; fiber && depth < 12; fiber = fiber.return, depth++) {
+			var model = fiber.memoizedProps && fiber.memoizedProps.model;
+			if (model && model.id && model.msgs) return model;
+		}
+		return null;
+	}
+
+	function rowAvatar(row) {
+		var rowBox = row.getBoundingClientRect();
+		var candidates = row.querySelectorAll('img, div, span');
+		for (var i = 0; i < candidates.length; i++) {
+			var box = candidates[i].getBoundingClientRect();
+			if (box.width >= 36 && box.width <= 60 && Math.abs(box.width - box.height) < 2 && box.left - rowBox.left < 40) return box;
+		}
+		return null;
+	}
+
+	function markOnline(row, online) {
+		var dot = row.querySelector(':scope > [data-wa-online]');
+		if (!online) {
+			if (dot) dot.remove();
+			return;
+		}
+		var avatar = rowAvatar(row);
+		if (!avatar) return;
+		if (!dot) {
+			if (getComputedStyle(row).position === 'static') row.style.position = 'relative';
+			dot = style(document.createElement('span'), {
+				position: 'absolute', width: '12px', height: '12px', borderRadius: '50%', background: '#25d366',
+				border: '2px solid #111b21', pointerEvents: 'none', zIndex: '1',
+			});
+			dot.setAttribute('data-wa-online', '');
+			dot.title = 'Online';
+			row.appendChild(dot);
+		}
+		var rowBox = row.getBoundingClientRect();
+		dot.style.left = Math.round(avatar.right - rowBox.left - 13) + 'px';
+		dot.style.top = Math.round(avatar.bottom - rowBox.top - 13) + 'px';
+	}
+
+	function onlineTick() {
+		if (document.hidden || typeof window.require !== 'function') return;
+		var getters;
+		try { getters = waModule('WAWebChatGetters'); } catch (err) { return; }
+		var now = Date.now();
+		document.querySelectorAll('#pane-side [role="row"]').forEach(function (row) {
+			var chat = null;
+			try { chat = rowChat(row); } catch (err) {}
+			if (!chat || !chat.presence || !getters.getIsUser(chat)) {
+				markOnline(row, false);
+				return;
+			}
+			var id = String(chat.id);
+			if (!onlineSubscribed[id] || now - onlineSubscribed[id] > ONLINE_RESUBSCRIBE_MS) {
+				onlineSubscribed[id] = now;
+				try { Promise.resolve(chat.presence.subscribe()).catch(function () {}); } catch (err) {}
+			}
+			markOnline(row, !!chat.presence.isOnline);
+		});
+	}
+	setInterval(onlineTick, ONLINE_TICK_MS);
 })();

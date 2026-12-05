@@ -17,6 +17,7 @@ Forked from [Adytm404/whatsapp-web.view](https://github.com/Adytm404/whatsapp-we
 - Peek at unread messages: right click a chat for Intip tanpa centang biru, which shows its unread messages, photos, videos and voice notes included, without opening the chat. No read receipt goes out, in groups too, and the chat stays unread on every device. View once messages are left to the phone.
 - Chat with a number that is not saved as a contact: `Ctrl+Shift+O`, or Chat ke nomor in the tray menu. A number starting with 0 is read as Indonesian.
 - A second account: Buka akun kedua in the tray menu starts a separate copy with its own session, window, tray icon and start with Windows entry.
+- Online contacts get a green dot on their picture in the chat list.
 - Swipe to reply: drag a message to the right, or swipe two fingers across it on a touchpad, to open the reply composer.
 - Right click an image for a copy entry: WhatsApp Web swallows the right click, so the WebView2 menu never reaches a photo. Its own menu stays one click away.
 - Documents open in the app: spreadsheets and Word files render in an overlay instead of downloading, with a download button in the overlay for the times the file is wanted on disk. Rendering is local, the file is never uploaded, and the rendered document is confined to a sandboxed frame.
@@ -151,6 +152,8 @@ Stickers with sound are sent by WhatsApp's own code, reached through its module 
 Peeking relies on when read receipts are sent: WhatsApp Web sends them when its conversation view opens a chat, not when a message arrives. The peek panel reads the unread messages from WhatsApp's own message store and decrypts their media through its download manager, so the chat is never opened; voice notes play in a plain audio element, which sends no played receipt. The menu entry is added by catching the page's assignment of its module define function and wrapping the chat menu module as it is defined. The wrapper keeps the factory's declared parameter count, because the loader decides from that count which extra modules to pass in.
 
 Chat to a number uses the lookup WhatsApp Web runs for unknown numbers in its own search, which asks the server whether the number has WhatsApp before the chat is created.
+
+The online dots subscribe to the presence of the one-to-one chats visible in the list, as WhatsApp Web does for a chat when it is opened, and renew that every five minutes. A contact who hides their online status never gets a dot.
 
 A received document is untrusted input, so both renderers write their output into an `iframe` carrying an empty `sandbox` attribute rather than into the page. Script in a crafted document therefore cannot run in the web.whatsapp.com origin, and no HTML sanitiser has to be kept correct for that to hold.
 
