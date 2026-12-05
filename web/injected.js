@@ -12,9 +12,12 @@
 //      fixes "Couldn't play sticker sound"
 //   9. the attach menu can put a sound on the next sticker sent, or turn a
 //      video into an animated sticker with its sound
+//  10. the chat menu can show a chat's unread messages without opening it,
+//      so the sender gets no read receipt
 //
 // Almost everything here talks to the page through its own DOM, so WhatsApp
-// Web redesigns can break it; sound stickers also call its internal modules.
+// Web redesigns can break it; sound stickers and peeking also call its
+// internal modules.
 // Every entry point fails silently and leaves the normal behaviour intact.
 (function () {
 	'use strict';
@@ -1304,5 +1307,363 @@
 		if (!button || !ATTACH.test(button.getAttribute('aria-label'))) return;
 		attachButton = button;
 		setTimeout(function () { addSoundEntry(Date.now() + 1500); }, 0);
+	}, true);
+
+	// ------------------------------------------------------------------ peek
+
+	// Opening a chat is what tells the sender it was read: the conversation
+	// view calls sendSeen, which sends the read receipt, and read-self to the
+	// user's other devices. WhatsApp's own setting to turn receipts off leaves
+	// groups out. The chat menu gets an entry that shows the unread messages,
+	// media included, from WhatsApp's own message store, so the chat is never
+	// opened, no receipt goes out, and the chat stays unread on every device.
+	// Voice notes play in a plain audio element, which sends no "played"
+	// receipt either. View once messages are not shown.
+	var PEEK_RECENT = 10;
+	var PEEK_MAX = 80;
+	var PEEK_MEDIA_AUTO = 16 * 1024 * 1024;
+	var PEEK_MEDIA = { image: 1, video: 1, gif: 1, ptt: 1, audio: 1, sticker: 1, document: 1, ptv: 1 };
+
+	var peekOverlay = null;
+	var peekUrls = [];
+
+	// The menu items are built once per chat cell, when the cell first renders,
+	// so the entry has to be added before the chat list draws. WhatsApp assigns
+	// its module define function to the window, and catching that assignment
+	// patches the menu module the moment it is defined.
+	(function hookDefine() {
+		var define;
+		try {
+			Object.defineProperty(window, '__d', {
+				configurable: true,
+				get: function () { return define; },
+				set: function (fn) { define = typeof fn === 'function' ? wrapDefine(fn) : fn; },
+			});
+		} catch (err) {}
+	})();
+
+	function wrapDefine(define) {
+		return function (name, deps, factory) {
+			if (name !== 'WAWebChatContextMenu' || typeof factory !== 'function') return define.apply(this, arguments);
+			var args = Array.prototype.slice.call(arguments);
+			var wrapped = function () {
+				var result = factory.apply(this, arguments);
+				try {
+					for (var i = 0; i < arguments.length; i++) {
+						var exports = arguments[i];
+						if (exports && typeof exports.getChatContextMenuItems === 'function') patchChatMenu(exports);
+					}
+				} catch (err) {}
+				return result;
+			};
+			// The loader reads the factory's declared parameter count to decide
+			// which extra modules, such as the translation helper, to pass in.
+			try { Object.defineProperty(wrapped, 'length', { value: factory.length }); } catch (err) {}
+			args[2] = wrapped;
+			return define.apply(this, args);
+		};
+	}
+
+	function patchChatMenu(exports) {
+		if (!exports || typeof exports.getChatContextMenuItems !== 'function' || exports.__waPeek) return;
+		var build = exports.getChatContextMenuItems;
+		exports.getChatContextMenuItems = function (props) {
+			var items = build.apply(this, arguments);
+			try {
+				if (Array.isArray(items) && props && props.chatId) items = [peekMenuItem(props.chatId)].concat(items);
+			} catch (err) {}
+			return items;
+		};
+		exports.__waPeek = true;
+	}
+
+	function defaultExport(mod) {
+		return mod && mod.default ? mod.default : mod;
+	}
+
+	function peekMenuItem(chatId) {
+		return waModule('react').jsx(defaultExport(waModule('WDSMenuItem.react')), {
+			Icon: defaultExport(waModule('WDSIconIcVisibility.react')),
+			title: 'Intip tanpa centang biru',
+			onPress: function () { peekChat(chatId); },
+			testid: 'mi-wa-peek',
+		}, 'waPeek');
+	}
+
+	// The unread messages are the newest ones that count toward the unread
+	// number. A chat with none shows its last few instead. Older messages are
+	// read from the local store when the loaded window is too short, which
+	// sends nothing either.
+	function unreadMessages(chat) {
+		var getters = waModule('WAWebMsgGetters');
+		var unread = chat.unreadCount > 0;
+		var want = unread ? Math.min(chat.unreadCount, PEEK_MAX) : PEEK_RECENT;
+		function pick() {
+			var all = chat.msgs.getModelsArray();
+			var picked = [];
+			for (var i = all.length - 1; i >= 0 && picked.length < want; i--) {
+				var msg = all[i];
+				if (unread && msg.id.fromMe) break;
+				if (unread ? getters.countsTowardChatUnread(msg) : !getters.getIsNotification(msg)) picked.unshift(msg);
+			}
+			return picked;
+		}
+		function attempt(left) {
+			var picked = pick();
+			var state = chat.msgs.msgLoadState;
+			if (picked.length >= want || left <= 0 || !state || state.noEarlierMsgs) return Promise.resolve(picked);
+			return Promise.resolve(waModule('WAWebChatLoadMessages').loadEarlierMsgs({ chat: chat }))
+				.then(function () { return attempt(left - 1); }, function () { return pick(); });
+		}
+		return attempt(3);
+	}
+
+	function peekMedia(msg) {
+		var qpl = waModule('WAWebStartMediaDownloadQpl').startMediaDownloadQpl({ entryPoint: 'DownloadRichResponseMedia' });
+		return Promise.resolve(waModule('WAWebDownloadManager').downloadManager.downloadAndMaybeDecrypt({
+			directPath: msg.directPath, encFilehash: msg.encFilehash, filehash: msg.filehash,
+			mediaKey: msg.mediaKey, mediaKeyTimestamp: msg.mediaKeyTimestamp, mimetype: msg.mimetype,
+			type: msg.type, signal: new AbortController().signal, userDownloadAttemptCount: 0, downloadQpl: qpl,
+		})).then(function (data) {
+			try { qpl.endSuccess(); } catch (err) {}
+			var url = URL.createObjectURL(new Blob([data], { type: (msg.mimetype || '').split(';')[0] || 'application/octet-stream' }));
+			peekUrls.push(url);
+			return url;
+		});
+	}
+
+	function senderName(msg) {
+		var wid = msg.author || msg.from;
+		try {
+			var contact = waModule('WAWebContactCollection').ContactCollection.get(wid);
+			var name = contact && waModule('WAWebFrontendContactGetters').getDisplayName(contact);
+			if (name) return name;
+		} catch (err) {}
+		return msg.notifyName || (wid && wid.user ? '+' + wid.user : 'Tidak dikenal');
+	}
+
+	// Mentions arrive as @number; WhatsApp shows the name instead.
+	function messageText(msg, text) {
+		(msg.mentionedJidList || []).forEach(function (wid) {
+			if (!wid || !wid.user) return;
+			var name = null;
+			try {
+				var contact = waModule('WAWebContactCollection').ContactCollection.get(wid);
+				name = contact && waModule('WAWebFrontendContactGetters').getDisplayName(contact);
+			} catch (err) {}
+			if (name) text = text.split('@' + wid.user).join('@' + name);
+		});
+		return text;
+	}
+
+	function peekTime(seconds) {
+		var date = new Date(seconds * 1000);
+		var time = date.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+		return date.toDateString() === new Date().toDateString() ? time : date.toLocaleDateString() + ' ' + time;
+	}
+
+	function peekSize(bytes) {
+		return bytes > 1048576 ? (bytes / 1048576).toFixed(1) + ' MB' : Math.max(1, Math.round(bytes / 1024)) + ' KB';
+	}
+
+	function peekNote(text) {
+		var note = style(document.createElement('div'), { color: '#8696a0', fontStyle: 'italic' });
+		note.textContent = text;
+		return note;
+	}
+
+	function mediaElement(msg, url) {
+		var kind = msg.type;
+		var el;
+		if (kind === 'image' || kind === 'sticker') {
+			el = style(document.createElement('img'), {
+				display: 'block', maxWidth: kind === 'sticker' ? '160px' : '100%', maxHeight: '420px', borderRadius: '6px',
+			});
+			el.alt = kind === 'sticker' ? 'Sticker' : 'Foto';
+		} else if (kind === 'video' || kind === 'gif' || kind === 'ptv') {
+			el = style(document.createElement('video'), { display: 'block', maxWidth: '100%', maxHeight: '420px', borderRadius: '6px' });
+			el.controls = true;
+			if (msg.isGif || kind === 'gif') { el.loop = true; el.muted = true; el.autoplay = true; }
+		} else if (kind === 'ptt' || kind === 'audio') {
+			el = style(document.createElement('audio'), { display: 'block', width: '100%' });
+			el.controls = true;
+		} else {
+			el = style(document.createElement('a'), { color: '#53bdeb' });
+			el.href = url;
+			el.download = msg.filename || 'dokumen';
+			el.textContent = 'Simpan ' + (msg.filename || 'dokumen');
+			return el;
+		}
+		el.src = url;
+		return el;
+	}
+
+	function mediaBlock(msg) {
+		var box = style(document.createElement('div'), { margin: '4px 0' });
+		function load() {
+			box.textContent = 'Memuat ' + (msg.type === 'ptt' ? 'voice note' : msg.type) + '...';
+			peekMedia(msg).then(function (url) {
+				box.textContent = '';
+				if (msg.type === 'document') box.appendChild(peekNote((msg.filename || 'Dokumen') + (msg.size ? ', ' + peekSize(msg.size) : '')));
+				box.appendChild(mediaElement(msg, url));
+			}, function (err) {
+				box.textContent = '';
+				box.appendChild(peekNote('Media gagal dimuat: ' + (err && err.message ? err.message : err)));
+			});
+		}
+		if (!msg.size || msg.size <= PEEK_MEDIA_AUTO) {
+			load();
+		} else {
+			var button = style(document.createElement('button'), {
+				background: '#2a3942', border: '0', color: '#e9edef', borderRadius: '6px', padding: '8px 12px', cursor: 'pointer',
+			});
+			button.textContent = 'Muat ' + msg.type + ' (' + peekSize(msg.size) + ')';
+			button.onclick = load;
+			box.appendChild(button);
+		}
+		return box;
+	}
+
+	function peekBubble(msg, isGroup) {
+		var bubble = style(document.createElement('div'), {
+			background: '#202c33', borderRadius: '8px', padding: '6px 10px 8px', maxWidth: '85%',
+			alignSelf: 'flex-start', whiteSpace: 'pre-wrap', overflowWrap: 'anywhere',
+		});
+		var head = style(document.createElement('div'), { display: 'flex', gap: '10px', fontSize: '12px', marginBottom: '2px' });
+		var who = style(document.createElement('span'), { color: '#53bdeb', fontWeight: '500' });
+		who.textContent = isGroup ? senderName(msg) : '';
+		var when = style(document.createElement('span'), { color: '#8696a0', marginLeft: 'auto' });
+		when.textContent = peekTime(msg.t) + (msg.isForwarded ? ', diteruskan' : '');
+		head.append(who, when);
+		bubble.appendChild(head);
+
+		var quoted = msg.quotedMsg;
+		if (quoted) {
+			var quote = style(document.createElement('div'), {
+				borderLeft: '3px solid #06cf9c', background: '#1a2329', borderRadius: '4px',
+				padding: '4px 8px', margin: '2px 0 6px', color: '#8696a0', fontSize: '13px',
+			});
+			quote.textContent = (quoted.body && quoted.type === 'chat' ? quoted.body : quoted.caption || '[' + quoted.type + ']').slice(0, 200);
+			bubble.appendChild(quote);
+		}
+
+		var text = null;
+		if (msg.isViewOnce) {
+			bubble.appendChild(peekNote('Pesan sekali lihat: tidak ditampilkan, buka di HP.'));
+		} else if (msg.type === 'chat') {
+			text = msg.body;
+		} else if (PEEK_MEDIA[msg.type]) {
+			bubble.appendChild(mediaBlock(msg));
+			text = msg.caption;
+		} else if (msg.type === 'revoked') {
+			bubble.appendChild(peekNote('Pesan ini dihapus.'));
+		} else if (msg.type === 'ciphertext') {
+			bubble.appendChild(peekNote('Menunggu pesan ini. Buka WhatsApp di HP.'));
+		} else if (msg.type === 'location') {
+			text = 'Lokasi: https://maps.google.com/?q=' + msg.lat + ',' + msg.lng;
+		} else if (msg.type === 'vcard' || msg.type === 'multi_vcard') {
+			text = 'Kontak: ' + (msg.vcardFormattedName || msg.body && msg.body.split('\n').filter(function (l) { return /^FN:/.test(l); }).map(function (l) { return l.slice(3); })[0] || '');
+		} else if (msg.type === 'poll_creation') {
+			text = 'Polling: ' + (msg.pollName || '') + (msg.pollOptions ? '\n' + msg.pollOptions.map(function (o) { return '- ' + o.name; }).join('\n') : '');
+		} else {
+			bubble.appendChild(peekNote('[' + msg.type + '] tidak bisa ditampilkan di sini.'));
+			text = msg.caption || null;
+		}
+		if (text) {
+			var body = document.createElement('div');
+			body.textContent = messageText(msg, text);
+			bubble.appendChild(body);
+		}
+		return bubble;
+	}
+
+	function closePeek() {
+		if (!peekOverlay) return;
+		peekOverlay.remove();
+		peekOverlay = null;
+		peekUrls.forEach(function (url) { URL.revokeObjectURL(url); });
+		peekUrls = [];
+	}
+
+	function peekChat(chatId) {
+		var chat = null;
+		try { chat = waModule('WAWebChatCollection').ChatCollection.get(chatId); } catch (err) {}
+		if (!chat) return;
+		closePeek();
+		var name = chat.formattedTitle || chat.name || 'Chat';
+		var isGroup = !!(chat.id && chat.id.isGroup && chat.id.isGroup());
+		var unread = chat.unreadCount;
+
+		peekOverlay = style(document.createElement('div'), {
+			position: 'fixed', inset: '0', zIndex: '2147483647', background: 'rgba(11, 20, 26, 0.85)',
+			display: 'flex', alignItems: 'center', justifyContent: 'center',
+			font: '14px system-ui, Segoe UI, sans-serif', color: '#e9edef',
+		});
+		peekOverlay.setAttribute('role', 'dialog');
+		peekOverlay.setAttribute('aria-modal', 'true');
+		peekOverlay.setAttribute('aria-label', 'Intip ' + name);
+		peekOverlay.setAttribute('data-wa-peek', '');
+		var panel = style(document.createElement('div'), {
+			width: 'min(560px, 92vw)', height: 'min(720px, 88vh)', background: '#111b21', borderRadius: '10px',
+			display: 'flex', flexDirection: 'column', overflow: 'hidden', boxShadow: '0 8px 32px rgba(0, 0, 0, 0.6)',
+		});
+		var bar = style(document.createElement('div'), {
+			display: 'flex', alignItems: 'center', gap: '12px', padding: '10px 16px', background: '#202c33', flex: '0 0 auto',
+		});
+		var titles = style(document.createElement('div'), { flex: '1 1 auto', minWidth: '0' });
+		var title = style(document.createElement('div'), { fontWeight: '500', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' });
+		title.textContent = name;
+		var sub = style(document.createElement('div'), { fontSize: '12px', color: '#8696a0' });
+		sub.textContent = (unread > 0 ? unread + ' belum dibaca' : 'Pesan terakhir') + ', diintip tanpa centang biru';
+		titles.append(title, sub);
+		var open = style(document.createElement('button'), {
+			background: 'transparent', border: '1px solid #00a884', color: '#00a884', borderRadius: '14px',
+			padding: '5px 12px', cursor: 'pointer', font: 'inherit', fontSize: '13px', whiteSpace: 'nowrap',
+		});
+		open.textContent = 'Buka chat';
+		open.title = 'Membuka chat seperti biasa, pengirim akan melihat centang biru';
+		open.onclick = function () {
+			closePeek();
+			try { waModule('WAWebCmd').Cmd.openChatBottom({ chat: chat }); } catch (err) {}
+		};
+		var close = style(document.createElement('button'), {
+			background: 'transparent', border: '0', color: '#e9edef', fontSize: '22px', lineHeight: '1', cursor: 'pointer', padding: '2px 8px',
+		});
+		close.textContent = '×';
+		close.setAttribute('aria-label', 'Tutup');
+		close.onclick = closePeek;
+		bar.append(titles, open, close);
+
+		var list = style(document.createElement('div'), {
+			flex: '1 1 auto', minHeight: '0', overflow: 'auto', padding: '16px',
+			display: 'flex', flexDirection: 'column', gap: '8px',
+		});
+		list.textContent = 'Memuat pesan...';
+		panel.append(bar, list);
+		peekOverlay.appendChild(panel);
+		peekOverlay.onclick = function (e) { if (e.target === peekOverlay) closePeek(); };
+		document.body.appendChild(peekOverlay);
+		var shown = peekOverlay;
+
+		unreadMessages(chat).then(function (msgs) {
+			if (peekOverlay !== shown) return;
+			list.textContent = '';
+			if (!msgs.length) list.appendChild(peekNote('Tidak ada pesan untuk ditampilkan.'));
+			msgs.forEach(function (msg) { list.appendChild(peekBubble(msg, isGroup)); });
+			list.scrollTop = list.scrollHeight;
+		}).catch(function (err) {
+			if (peekOverlay !== shown) return;
+			list.textContent = '';
+			list.appendChild(peekNote('Gagal memuat pesan: ' + (err && err.message ? err.message : err)));
+		});
+	}
+
+	// Caught on the window, ahead of WhatsApp: its own Escape handling closes
+	// the open chat.
+	window.addEventListener('keydown', function (e) {
+		if (e.key !== 'Escape' || !peekOverlay) return;
+		e.stopImmediatePropagation();
+		e.preventDefault();
+		closePeek();
 	}, true);
 })();
