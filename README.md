@@ -131,7 +131,7 @@ Start with Windows writes one value, `WhatsAppDesktopLight`, under `HKCU\Softwar
 | `resource.rc`, `rsrc.syso` | Icon, manifest and version resources compiled into the executable |
 | `icon.png` | Source artwork for the icon |
 | `scripts/gen_icon.py` | Regenerates both multi-size icons from `icon.png` (needs Pillow) |
-| `scripts/check_document_library.js` | Checks that the document libraries still publish their entry point on `window` |
+| `scripts/check_document_library.js` | Checks that the document libraries still publish their entry point on `window`, and opens documents made to harm the page |
 | `vendor/` | Vendored dependencies, including four local patches described below |
 
 ## Local vendor patches
@@ -167,7 +167,7 @@ The online dots subscribe to the presence of the one-to-one chats visible in the
 
 A received document is untrusted input, so both renderers write their output into an `iframe` carrying an empty `sandbox` attribute rather than into the page. Script in a crafted document therefore cannot run in the web.whatsapp.com origin, and no HTML sanitiser has to be kept correct for that to hold.
 
-Both document libraries are UMD bundles, and WhatsApp Web defines `module`, `exports`, and `define` on the page. Left alone, a bundle finds those and registers itself with the page module loader instead of the window, which for SheetJS means `window.XLSX` exists but is empty. `documentLibrary` in `assets.go` therefore evaluates each bundle inside a wrapper that hides those three names, and publishes `window.XLSX` by hand, since the wrapper makes the library's own `var` a local. `scripts/check_document_library.js` reproduces that page shape in a sandbox and fails if either entry point stops reaching the window:
+Both document libraries are UMD bundles, and WhatsApp Web defines `module`, `exports`, and `define` on the page. Left alone, a bundle finds those and registers itself with the page module loader instead of the window, which for SheetJS means `window.XLSX` exists but is empty. `documentLibrary` in `assets.go` therefore evaluates each bundle inside a wrapper that hides those three names, and publishes `window.XLSX` by hand, since the wrapper makes the library's own `var` a local. `scripts/check_document_library.js` reproduces that page shape in a sandbox and fails if either entry point stops reaching the window. It also opens two Word documents that were made to harm the page. CI runs it on every change:
 
 ```
 node scripts/check_document_library.js
@@ -182,7 +182,7 @@ Both are vendored under `web/vendor/`, unmodified, and evaluated only when the f
 | Library | Version | License | Used for |
 | --- | --- | --- | --- |
 | [SheetJS](https://sheetjs.com) `xlsx` | 0.20.3 | Apache-2.0 | `.xlsx`, `.xlsm`, `.xltx`, `.xls`, `.csv` |
-| [mammoth.js](https://github.com/mwilliamson/mammoth.js) | 1.8.0 | BSD-2-Clause | `.docx` |
+| [mammoth.js](https://github.com/mwilliamson/mammoth.js) | 1.13.1 | BSD-2-Clause | `.docx` |
 
 ## Memory
 
