@@ -36,13 +36,19 @@ Forked from [Adytm404/whatsapp-web.view](https://github.com/Adytm404/whatsapp-we
 
 ## Install
 
-Download `WhatsApp.exe` from the [latest release](https://github.com/kevinpradith/whatsapp-web.view/releases/latest) and run it. Nothing is installed and nothing is written outside the profile directory described below.
+Download `WhatsApp.exe` from the [latest release](https://github.com/kevinpradith/whatsapp-webview/releases/latest) and run it. Nothing is installed and nothing is written outside the profile directory described below.
 
 Every release also ships `WhatsApp.exe.sha256`, so the download can be verified:
 
 ```powershell
 (Get-FileHash WhatsApp.exe -Algorithm SHA256).Hash.ToLower()
 Get-Content WhatsApp.exe.sha256
+```
+
+Releases after v1.4.0 are also signed. With the [GitHub CLI](https://cli.github.com) this shows that a file was built from this repository by its release workflow, and from which commit:
+
+```powershell
+gh attestation verify WhatsApp.exe --repo kevinpradith/whatsapp-webview
 ```
 
 ## Usage
@@ -79,17 +85,17 @@ Only Go is needed. The dependencies are vendored and none of them use cgo, so no
 On Windows:
 
 ```powershell
-go build -ldflags="-H windowsgui -s -w" -o WhatsApp.exe .
+go build -trimpath -ldflags="-H windowsgui -s -w" -o WhatsApp.exe .
 ```
 
 Cross-compiling from Linux or WSL:
 
 ```bash
 GOOS=windows GOARCH=amd64 CGO_ENABLED=0 \
-  go build -ldflags="-H windowsgui -s -w" -o WhatsApp.exe .
+  go build -trimpath -ldflags="-H windowsgui -s -w" -o WhatsApp.exe .
 ```
 
-`-H windowsgui` suppresses the console window, `-s -w` strips the symbol table and DWARF data. The icon and the application manifest are compiled in through the committed `rsrc.syso`, so regenerate that file only when `icon.ico`, `icon-unread.ico`, `app.manifest`, or `resource.rc` change, with `x86_64-w64-mingw32-windres -O coff -i resource.rc -o rsrc.syso`. Both icons are produced by `scripts/gen_icon.py` from `icon.png`.
+`-H windowsgui` suppresses the console window, `-s -w` strips the symbol table and DWARF data. `-trimpath` leaves out the folder it was built in, so the same commit and the same Go version give the same file anywhere, and a release can be built again and compared. The icon and the application manifest are compiled in through the committed `rsrc.syso`, so regenerate that file only when `icon.ico`, `icon-unread.ico`, `app.manifest`, or `resource.rc` change, with `x86_64-w64-mingw32-windres -O coff -i resource.rc -o rsrc.syso`. Both icons are produced by `scripts/gen_icon.py` from `icon.png`.
 
 The result is a single self-contained executable: it needs no files beside it and writes only to its own profile directory.
 

@@ -23,4 +23,5 @@ badge, injected scripts under `web/`, the four patches under
 `WhatsApp.exe`.
 
 Every release publishes a SHA-256 file next to the executable. Verify it before
-running a downloaded build.
+running a downloaded build. Releases after v1.4.0 are also signed, see
+[Install](README.md#install).

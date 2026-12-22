@@ -44,7 +44,7 @@ jobs:
         run: go vet ./...
 
       - name: Build
-        run: go build -ldflags="-H windowsgui -s -w" -o WhatsApp.exe .
+        run: go build -trimpath -ldflags="-H windowsgui -s -w" -o WhatsApp.exe .
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:

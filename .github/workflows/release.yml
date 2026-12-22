@@ -1,27 +1,40 @@
+# Pushing a tag such as v1.5.0 builds WhatsApp.exe and releases it.
+#
+# Two jobs, split by what they may do. The first builds this repository and
+# holds no right worth stealing. The second may sign and release, and runs
+# nothing but GitHub's own tools on the finished file.
 name: Release
 
 on:
   push:
     tags: ["v*"]
+  # A rehearsal, started by hand: everything happens except the releasing.
+  workflow_dispatch:
 
 permissions: {}
 
-env:
-  GOOS: windows
-  GOARCH: amd64
-  CGO_ENABLED: "0"
-
 jobs:
-  release:
-    name: Build and publish
+  build:
+    name: Build
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
-      contents: write
+      contents: read
+    env:
+      GOOS: windows
+      GOARCH: amd64
+      CGO_ENABLED: "0"
     steps:
+      # Pinned to a commit for the reason spelled out in ci.yml.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          # The whole history, for the question whether this commit is on main.
+          fetch-depth: 0
+
+      - name: The tag is on main
+        if: github.event_name == 'push'
+        run: git merge-base --is-ancestor HEAD origin/main
 
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
@@ -31,16 +44,51 @@ jobs:
           cache: false
 
       - name: Build
-        run: go build -ldflags="-H windowsgui -s -w" -o WhatsApp.exe .
+        run: go build -trimpath -ldflags="-H windowsgui -s -w" -o WhatsApp.exe .
 
       - name: Checksum
-        run: sha256sum WhatsApp.exe > WhatsApp.exe.sha256
+        run: sha256sum WhatsApp.exe | tee WhatsApp.exe.sha256
 
-      - name: Publish release
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release
+          path: |
+            WhatsApp.exe
+            WhatsApp.exe.sha256
+          if-no-files-found: error
+          retention-days: 1
+
+  release:
+    name: Sign and publish
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      # For the attestation. The first gets the certificate it is signed with,
+      # the second stores it.
+      id-token: write
+      attestations: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release
+
+      # Says, signed, that this file was built from this commit by this workflow.
+      - uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-path: WhatsApp.exe
+
+      # A draft first. Once published, a release here is immutable: neither its
+      # tag nor its files can change any more, so the files have to be there
+      # before.
+      - name: Publish the release
+        if: github.event_name == 'push'
         env:
           GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ github.ref_name }}
         run: |
-          gh release create "$GITHUB_REF_NAME" \
-            WhatsApp.exe WhatsApp.exe.sha256 \
-            --title "$GITHUB_REF_NAME" \
-            --generate-notes
+          gh release create "$TAG" WhatsApp.exe WhatsApp.exe.sha256 \
+            --draft --verify-tag --title "$TAG" --generate-notes
+          gh release edit "$TAG" --draft=false
