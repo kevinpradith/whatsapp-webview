@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"fmt"
 	"log"
 	"net/url"
 	"os"
@@ -116,24 +117,46 @@ func getUserDataDir() string {
 	return dir
 }
 
-// openExternal hands a link to the default browser. Only web and mail links
-// are accepted: the page decides what is passed here, and nothing it sends
-// may become a local file or a custom protocol handler.
+// openExternal hands a link to the default browser or mail program.
 func openExternal(raw string) {
+	address := externalAddress(raw)
+	if address == "" {
+		return
+	}
+	_ = windows.ShellExecute(0, windows.StringToUTF16Ptr("open"), windows.StringToUTF16Ptr(address), nil, nil, swShowNormal)
+}
+
+// externalAddress returns what may be opened for a link, or "". Only web and
+// mail links are accepted: the page decides what is passed here, and nothing it
+// sends may become a local file or a custom protocol handler.
+//
+// Windows puts the address on the command line of the program that opens it,
+// where a space, a quote or a backslash can end it and begin another argument.
+// Those are not allowed in an address (RFC 3986, section 2) and are escaped,
+// like everything else that is not.
+func externalAddress(raw string) string {
 	link, err := url.Parse(raw)
 	if err != nil {
-		return
+		return ""
 	}
 	switch strings.ToLower(link.Scheme) {
 	case "http", "https":
 		if link.Host == "" {
-			return
+			return ""
 		}
 	case "mailto":
 	default:
-		return
+		return ""
 	}
-	_ = windows.ShellExecute(0, windows.StringToUTF16Ptr("open"), windows.StringToUTF16Ptr(link.String()), nil, nil, swShowNormal)
+	var address strings.Builder
+	for _, c := range []byte(link.String()) {
+		if c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' || strings.IndexByte("-._~:/?#[]@!$&'()*+,;=%", c) >= 0 {
+			address.WriteByte(c)
+		} else {
+			fmt.Fprintf(&address, "%%%02X", c)
+		}
+	}
+	return address.String()
 }
 
 // Windows 11 keeps the do not disturb state in the cloud store, not in
