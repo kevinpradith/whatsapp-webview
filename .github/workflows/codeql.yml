@@ -1,0 +1,67 @@
+name: CodeQL
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  # Once a week as well, for the queries that were written after the last commit.
+  schedule:
+    - cron: '30 7 * * 1'
+
+permissions: {}
+
+jobs:
+  analyse:
+    name: Analyse ${{ matrix.name }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      # Uploading the results is the point of the run.
+      security-events: write
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: Go
+            language: go
+            build-mode: manual
+          - name: JavaScript
+            language: javascript-typescript
+            build-mode: none
+          - name: the workflows
+            language: actions
+            build-mode: none
+    env:
+      # The code only builds for Windows. GitHub's default setup would build it
+      # for the Linux it runs on, and fail.
+      GOOS: windows
+      GOARCH: amd64
+      CGO_ENABLED: "0"
+    steps:
+      # Pinned to a commit for the reason spelled out in ci.yml.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - if: matrix.language == 'go'
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+
+      - uses: github/codeql-action/init@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
+        with:
+          languages: ${{ matrix.language }}
+          build-mode: ${{ matrix.build-mode }}
+          queries: security-extended
+          # Minified libraries, kept as their authors publish them.
+          config: |
+            paths-ignore:
+              - web/vendor
+
+      - if: matrix.language == 'go'
+        run: go build ./...
+
+      - uses: github/codeql-action/analyze@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
+        with:
+          category: /language:${{ matrix.language }}
