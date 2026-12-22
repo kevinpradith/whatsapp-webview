@@ -124,6 +124,7 @@ Start with Windows writes one value, `WhatsAppDesktopLight`, under `HKCU\Softwar
 | `assets.go` | Embeds the injected script and the two document libraries |
 | `main_test.go`, `profile_test.go` | Tests and fuzz targets for what a page or a command line passes in, run on Windows with `go test ./...` |
 | `start_test.go` | Starts the program, watches which windows appear and clicks links, when `WHATSAPP_EXE` names a build |
+| `page_test.go`, `web/injected_test.js` | Run the page script in Edge, on a page that stands in for WhatsApp Web |
 | `web/injected.js` | Page script: notifications, unread count, swipe to reply, document overlay |
 | `web/vendor/` | Third-party browser libraries, unmodified, listed below |
 | `web/package.json`, `web/package-lock.json` | Which packages the files in `web/vendor/` come from |
