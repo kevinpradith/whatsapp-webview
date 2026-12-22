@@ -135,7 +135,7 @@ Four files under `vendor/github.com/jchv/go-webview2` differ from upstream:
 - `pkg/edge/chromium.go` passes a pointer where the runtime writes down which permission a page asks for. Upstream passes a value, so the answer never arrives and the line above has no effect.
 - `webviewloader/module.go` looks for an installed `WebView2Loader.dll` in `System32` only. Upstream also looks next to the program and in the current folder, so a file of that name in the downloads folder would run inside the app. Without an installed one the copy inside the program is used, as before.
 
-Running `go mod vendor` undoes all four, and the build notices only the first. Restore them from Git if that happens.
+Running `go mod vendor` undoes all four, and the build notices only the first. CI compares `vendor/` with what `go.sum` pins and fails when anything but these four files differs. Restore them from Git if that happens.
 
 ## Injected page script
 

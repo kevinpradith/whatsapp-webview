@@ -44,3 +44,25 @@ jobs:
         with:
           name: WhatsApp.exe
           path: WhatsApp.exe
+
+  # A review shows what somebody writes, not what a library or a .dll in vendor/
+  # was swapped for. go.sum knows what belongs there, so everything in vendor/
+  # has to be that, except for the patches the README lists.
+  vendor:
+    name: Compare vendor with go.sum
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+
+      - run: |
+          go mod vendor
+          diff - <(git status --porcelain -- vendor) <<'EOF'
+           D vendor/github.com/jchv/go-webview2/pkg/edge/ICoreWebView2_19.go
+           M vendor/github.com/jchv/go-webview2/pkg/edge/chromium.go
+           M vendor/github.com/jchv/go-webview2/webview.go
+           M vendor/github.com/jchv/go-webview2/webviewloader/module.go
+          EOF
