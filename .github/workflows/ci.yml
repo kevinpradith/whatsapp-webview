@@ -100,3 +100,11 @@ jobs:
            M vendor/github.com/jchv/go-webview2/webview.go
            M vendor/github.com/jchv/go-webview2/webviewloader/module.go
           EOF
+
+      # The same for the two libraries the page gets. The checksums of their
+      # packages are in web/package-lock.json.
+      - working-directory: web
+        run: |
+          npm ci --ignore-scripts --no-audit --no-fund
+          cmp node_modules/mammoth/mammoth.browser.min.js vendor/mammoth.browser.min.js
+          cmp node_modules/xlsx/dist/xlsx.full.min.js vendor/xlsx.full.min.js

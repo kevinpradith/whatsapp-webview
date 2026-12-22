@@ -125,6 +125,7 @@ Start with Windows writes one value, `WhatsAppDesktopLight`, under `HKCU\Softwar
 | `main_test.go`, `profile_test.go` | Tests and fuzz targets for what a page or a command line passes in, run on Windows with `go test ./...` |
 | `web/injected.js` | Page script: notifications, unread count, links, swipe to reply, document overlay |
 | `web/vendor/` | Third-party browser libraries, unmodified, listed below |
+| `web/package.json`, `web/package-lock.json` | Which packages the files in `web/vendor/` come from |
 | `icon.ico` | Application icon, embedded as a Windows resource |
 | `icon-unread.ico` | Tray icon shown while chats are unread |
 | `app.manifest` | DPI awareness and common controls manifest |
@@ -183,6 +184,14 @@ Both are vendored under `web/vendor/`, unmodified, and evaluated only when the f
 | --- | --- | --- | --- |
 | [SheetJS](https://sheetjs.com) `xlsx` | 0.20.3 | Apache-2.0 | `.xlsx`, `.xlsm`, `.xltx`, `.xls`, `.csv` |
 | [mammoth.js](https://github.com/mwilliamson/mammoth.js) | 1.13.1 | BSD-2-Clause | `.docx` |
+
+`web/package.json` names the packages they come from, which is where GitHub looks when a flaw becomes known. Nothing is installed from it to build or run the app. CI installs the packages and fails when a file in `web/vendor/` is not the one its author published. To take a new version, change `web/package.json` and copy the file:
+
+```bash
+cd web
+npm install --ignore-scripts
+cp node_modules/mammoth/mammoth.browser.min.js node_modules/xlsx/dist/xlsx.full.min.js vendor/
+```
 
 ## Memory
 
