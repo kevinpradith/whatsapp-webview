@@ -16,3 +16,11 @@ updates:
     groups:
       actions:
         patterns: ['*']
+  # The libraries in web/vendor. The files have to be copied by hand, as the
+  # README says; CI fails until they are.
+  - package-ecosystem: npm
+    directory: /web
+    schedule:
+      interval: monthly
+    cooldown:
+      default-days: 7
