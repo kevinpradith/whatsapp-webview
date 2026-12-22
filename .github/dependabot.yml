@@ -9,6 +9,10 @@ updates:
     directory: /
     schedule:
       interval: monthly
+    # Nothing younger than a week. Most malicious releases are found and taken
+    # down within days. A security update does not wait.
+    cooldown:
+      default-days: 7
     groups:
       actions:
         patterns: ['*']
