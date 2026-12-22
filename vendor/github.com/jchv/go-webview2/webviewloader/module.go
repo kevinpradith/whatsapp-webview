@@ -9,8 +9,10 @@ import (
 	"golang.org/x/sys/windows"
 )
 
+// Patched: upstream uses NewLazyDLL, which looks next to the program and in the
+// current folder before System32, and runs what it finds there.
 var (
-	nativeModule                                       = windows.NewLazyDLL("WebView2Loader")
+	nativeModule                                       = windows.NewLazySystemDLL("WebView2Loader.dll")
 	nativeCreate                                       = nativeModule.NewProc("CreateCoreWebView2EnvironmentWithOptions")
 	nativeCompareBrowserVersions                       = nativeModule.NewProc("CompareBrowserVersions")
 	nativeGetAvailableCoreWebView2BrowserVersionString = nativeModule.NewProc("GetAvailableCoreWebView2BrowserVersionString")

@@ -124,16 +124,18 @@ Start with Windows writes one value, `WhatsAppDesktopLight`, under `HKCU\Softwar
 | `icon.png` | Source artwork for the icon |
 | `scripts/gen_icon.py` | Regenerates both multi-size icons from `icon.png` (needs Pillow) |
 | `scripts/check_document_library.js` | Checks that the document libraries still publish their entry point on `window` |
-| `vendor/` | Vendored dependencies, including two local patches described below |
+| `vendor/` | Vendored dependencies, including four local patches described below |
 
 ## Local vendor patches
 
-Two files under `vendor/github.com/jchv/go-webview2` are patched in place, because the upstream package wraps the WebView2 runtime only up to `ICoreWebView2_3`:
+Four files under `vendor/github.com/jchv/go-webview2` differ from upstream:
 
-- `pkg/edge/ICoreWebView2_19.go` binds `MemoryUsageTargetLevel`, the documented way to make WebView2 drop caches without pausing script timers the way `TrySuspend` does. The vtable slot order is taken from `WebView2.h` in the `Microsoft.Web.WebView2` package and is guarded by a compile-time assertion on the vtable size.
-- `webview.go` exposes the embedded Chromium instance so the host can reach that interface.
+- `pkg/edge/ICoreWebView2_19.go` is new. Upstream wraps the WebView2 runtime only up to `ICoreWebView2_3`, and this binds `MemoryUsageTargetLevel`, the documented way to make WebView2 drop caches without pausing script timers the way `TrySuspend` does. The vtable slot order is taken from `WebView2.h` in the `Microsoft.Web.WebView2` package and is guarded by a compile-time assertion on the vtable size.
+- `webview.go` exposes the embedded Chromium instance so the host can reach that interface, and allows the camera, the microphone and notifications, which calls need.
+- `pkg/edge/chromium.go` passes a pointer where the runtime writes down which permission a page asks for. Upstream passes a value, so the answer never arrives and the line above has no effect.
+- `webviewloader/module.go` looks for an installed `WebView2Loader.dll` in `System32` only. Upstream also looks next to the program and in the current folder, so a file of that name in the downloads folder would run inside the app. Without an installed one the copy inside the program is used, as before.
 
-Running `go mod vendor` deletes both. Restore them from Git if that happens.
+Running `go mod vendor` undoes all four, and the build notices only the first. Restore them from Git if that happens.
 
 ## Injected page script
 
