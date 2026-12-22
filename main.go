@@ -20,16 +20,16 @@ var (
 	dwmapi          = windows.NewLazySystemDLL("dwmapi.dll")
 	procCreateMutex = kernel32.NewProc("CreateMutexW")
 	procFindWindow  = user32.NewProc("FindWindowW")
-	procSetFgWindow = user32.NewProc("SetForegroundWindow")
 	procShowNormal  = user32.NewProc("ShowWindow")
 	procDwmSetAttr  = dwmapi.NewProc("DwmSetWindowAttribute")
 )
 
-// The title, mutex and tray text carry the account profile, so a second
+// The title, mutex, event and tray text carry the account profile, so a second
 // account runs as its own window next to the first; see profile.go.
 var (
 	windowTitle = "WhatsApp Desktop" + profileSuffix()
 	mutexName   = "WhatsAppDesktopSingleInstanceMutex" + profileTag()
+	callName    = "WhatsAppDesktopComeForward" + profileTag()
 )
 
 const (
@@ -79,26 +79,50 @@ func setDarkWindowFrame(hwnd uintptr) {
 	)
 }
 
-// checkSingleInstance brings an already running copy forward, unless this
+// checkSingleInstance calls an already running copy forward, unless this
 // launch is the one at sign in, which must never pop a window up.
 func checkSingleInstance(quiet bool) (uintptr, bool) {
 	namePtr, _ := syscall.UTF16PtrFromString(mutexName)
 	handle, _, err := procCreateMutex.Call(0, 1, uintptr(unsafe.Pointer(namePtr)))
 	if err == windows.ERROR_ALREADY_EXISTS {
-		if quiet {
-			return handle, false
-		}
-		titlePtr, _ := syscall.UTF16PtrFromString(windowTitle)
-		hwnd, _, _ := procFindWindow.Call(0, uintptr(unsafe.Pointer(titlePtr)))
-		if hwnd != 0 {
-			// The running instance may be hidden in the tray, so unhide first.
-			procShowNormal.Call(hwnd, swShow)
-			procShowNormal.Call(hwnd, swRestore)
-			procSetFgWindow.Call(hwnd)
+		if !quiet {
+			callForward()
 		}
 		return handle, false
 	}
 	return handle, true
+}
+
+// callEvent is set by a second start. It stays set until the running copy has a
+// window to show, so a call is not lost while that copy is starting.
+func callEvent() (windows.Handle, error) {
+	return windows.CreateEvent(nil, 0, 0, windows.StringToUTF16Ptr(callName))
+}
+
+func callForward() {
+	// Windows gives the foreground to the program that was started last. That is
+	// this one, and it passes it on.
+	procAllowSetFgWindow.Call(asfwAny)
+	event, err := callEvent()
+	if err == windows.ERROR_ALREADY_EXISTS {
+		_ = windows.SetEvent(event)
+		return
+	}
+	// Releases up to 1.4 do not listen, but their window can be shown from here.
+	hwnd, _, _ := procFindWindow.Call(0, uintptr(unsafe.Pointer(windows.StringToUTF16Ptr(windowTitle))))
+	if hwnd != 0 {
+		bringForward(hwnd)
+	}
+}
+
+// answerCalls does for every second start what a click on the tray icon does.
+func answerCalls(calls windows.Handle, hwnd uintptr) {
+	for {
+		if _, err := windows.WaitForSingleObject(calls, windows.INFINITE); err != nil {
+			return
+		}
+		procPostMessage.Call(hwnd, wmTrayIcon, trayIconID, wmLButtonUp)
+	}
 }
 
 func getUserDataDir() string {
@@ -228,6 +252,7 @@ func main() {
 	if !isSingle {
 		os.Exit(0)
 	}
+	calls, _ := callEvent()
 	userDataDir := getUserDataDir()
 	placementFile = placementPath(userDataDir)
 	// Releases up to 1.3 wrote the toast icon here; nothing reads it anymore.
@@ -269,6 +294,7 @@ func main() {
 	} else {
 		procShowNormal.Call(hwnd, swShow)
 	}
+	go answerCalls(calls, hwnd)
 
 	// Bound functions run on the UI thread, which the tray and taskbar calls
 	// below rely on.
