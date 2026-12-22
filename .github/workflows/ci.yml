@@ -43,6 +43,10 @@ jobs:
       - name: Vet
         run: go vet ./...
 
+      - name: Document libraries
+        timeout-minutes: 1
+        run: node scripts/check_document_library.js
+
       - name: Build
         run: go build -trimpath -ldflags="-H windowsgui -s -w" -o WhatsApp.exe .
 
