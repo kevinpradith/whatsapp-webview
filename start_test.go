@@ -162,12 +162,17 @@ func TestSecondStartWhileStarting(t *testing.T) {
 
 var left = rect{60, 40, 860, 640}
 
+// dataFolder is where the program keeps the data of the test profile.
+func dataFolder(folder string) string {
+	return filepath.Join(folder, "WhatsAppDesktopLight", "Profiles", testProfile, "UserData")
+}
+
 // leave writes down where an earlier run left its window.
 func leave(t *testing.T, folder string, showCmd uint32) {
 	t.Helper()
 	placement := windowPlacement{ShowCmd: showCmd, NormalPosition: left}
 	placement.Length = uint32(unsafe.Sizeof(placement))
-	file := placementPath(filepath.Join(folder, "WhatsAppDesktopLight", "Profiles", testProfile, "UserData"))
+	file := placementPath(dataFolder(folder))
 	if err := os.MkdirAll(filepath.Dir(file), 0755); err != nil {
 		t.Fatal(err)
 	}
@@ -220,6 +225,29 @@ func TestFirstWindowIsOnTheScreen(t *testing.T) {
 	if at.Left < area.Left || at.Top < area.Top || at.Right > area.Right || at.Bottom > area.Bottom {
 		t.Errorf("the window is at %v and the screen ends at %v", at, area)
 	}
+}
+
+// Windows shuts down with the window open, or the shutdown is called off.
+func TestPlaceIsKeptAtShutdown(t *testing.T) {
+	folder := profileFolder(t)
+	cmd := run(t, folder)
+	within(t, time.Minute, "a window", func() bool { return len(visible(cmd)) != 0 })
+	hwnd := find("webview")
+	procSetWindowPos.Call(hwnd, 0, uintptr(left.Left), uintptr(left.Top),
+		uintptr(left.Right-left.Left), uintptr(left.Bottom-left.Top), swpNoZOrder|swpNoActivate)
+
+	placementFile = placementPath(dataFolder(folder))
+	t.Cleanup(func() { placementFile = "" })
+	procPostMessage.Call(hwnd, wmEndSession, 0, 0)
+	time.Sleep(time.Second)
+	if at, ok := savedPlacement(); ok {
+		t.Errorf("%v was saved although the shutdown was called off", at.NormalPosition)
+	}
+	procPostMessage.Call(hwnd, wmEndSession, 1, 0)
+	within(t, 10*time.Second, "the place of the window", func() bool {
+		at, ok := savedPlacement()
+		return ok && at.NormalPosition == left
+	})
 }
 
 // Every way to bring the window back leaves it as large as it was.
