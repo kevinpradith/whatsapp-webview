@@ -44,6 +44,7 @@ type browser interface {
 	Eval(script string)
 	NotifyParentWindowPositionChanged() error
 	Focus()
+	Show() error
 }
 
 type webview struct {
@@ -59,11 +60,12 @@ type webview struct {
 }
 
 type WindowOptions struct {
-	Title  string
-	Width  uint
-	Height uint
-	IconId uint
-	Center bool
+	Title       string
+	Width       uint
+	Height      uint
+	IconId      uint
+	Center      bool
+	StartHidden bool
 }
 
 type WebViewOptions struct {
@@ -337,7 +339,6 @@ func (w *webview) CreateWithOptions(opts WindowOptions) bool {
 	)
 	setWindowContext(w.hwnd, w)
 
-	_, _, _ = w32.User32ShowWindow.Call(w.hwnd, w32.SWShow)
 	_, _, _ = w32.User32UpdateWindow.Call(w.hwnd)
 	_, _, _ = w32.User32SetFocus.Call(w.hwnd)
 
@@ -345,6 +346,13 @@ func (w *webview) CreateWithOptions(opts WindowOptions) bool {
 		return false
 	}
 	w.browser.Resize()
+	// Patched: upstream shows the window before there is a page in it. This is
+	// https://github.com/jchv/go-webview2/pull/85, which also has to tell the
+	// page that it is visible, since it was made in a hidden window.
+	if !opts.StartHidden {
+		_, _, _ = w32.User32ShowWindow.Call(w.hwnd, w32.SWShow)
+	}
+	_ = w.browser.Show()
 	return true
 }
 

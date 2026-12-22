@@ -69,7 +69,12 @@ jobs:
         with:
           go-version-file: go.mod
 
+      - run: go build -trimpath -ldflags="-H windowsgui -s -w" -o WhatsApp.exe .
+
+      # With a build to start, the tests also watch which windows it opens.
       - run: go test ./...
+        env:
+          WHATSAPP_EXE: ${{ github.workspace }}\WhatsApp.exe
 
       # Half a minute of input nobody thought of, for what comes in from a page
       # and from the command line.
