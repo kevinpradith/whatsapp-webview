@@ -1,9 +1,11 @@
 package main
 
 import (
+	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 	"unsafe"
@@ -16,11 +18,16 @@ import (
 // one, as it does in CI.
 
 var (
-	procGetWindowRect = user32.NewProc("GetWindowRect")
-	procFindWindowEx  = user32.NewProc("FindWindowExW")
+	procGetWindowRect  = user32.NewProc("GetWindowRect")
+	procFindWindowEx   = user32.NewProc("FindWindowExW")
+	procGetDlgItemText = user32.NewProc("GetDlgItemTextW")
+	procPostMessage    = user32.NewProc("PostMessageW")
 )
 
-const testProfile = "test"
+const (
+	testProfile = "test"
+	testTitle   = "WhatsApp Desktop (" + testProfile + ")"
+)
 
 // run starts the program with an empty profile folder of its own.
 func run(t *testing.T, folder string, args ...string) *exec.Cmd {
@@ -74,10 +81,18 @@ func visible(cmd *exec.Cmd) []rect {
 	return seen
 }
 
+// find returns the window of a class with the title of the program, or 0.
+func find(class string) uintptr {
+	hwnd, _, _ := procFindWindow.Call(
+		uintptr(unsafe.Pointer(windows.StringToUTF16Ptr(class))),
+		uintptr(unsafe.Pointer(windows.StringToUTF16Ptr(testTitle))),
+	)
+	return hwnd
+}
+
 // hasPage reports whether WebView2 has put its page into the window.
 func hasPage() bool {
-	title := windows.StringToUTF16Ptr("WhatsApp Desktop (" + testProfile + ")")
-	hwnd, _, _ := procFindWindow.Call(0, uintptr(unsafe.Pointer(title)))
+	hwnd := find("webview")
 	if hwnd == 0 {
 		return false
 	}
@@ -142,4 +157,55 @@ func TestWindowOpensWhereItWasLeft(t *testing.T) {
 			t.Fatalf("the window is at %v, not at %v", at, left)
 		}
 	}
+}
+
+// A program without a console that only prints what went wrong looks as if it
+// had never been started.
+func TestMissingRuntimeIsExplained(t *testing.T) {
+	explained := func(t *testing.T, cmd *exec.Cmd) {
+		t.Helper()
+		var box uintptr
+		within(t, time.Minute, "a message", func() bool {
+			box = find("#32770")
+			return windows.IsWindowVisible(windows.HWND(box))
+		})
+		text := make([]uint16, 512)
+		procGetDlgItemText.Call(box, 0xFFFF, uintptr(unsafe.Pointer(&text[0])), uintptr(len(text)))
+		if message := windows.UTF16ToString(text); !strings.Contains(message, runtimeURL) {
+			t.Errorf("the message is %q", message)
+		}
+		if at := visible(cmd); len(at) != 1 {
+			t.Errorf("visible besides the message: %v", at)
+		}
+		procPostMessage.Call(box, wmClose, 0, 0)
+		if err := cmd.Wait(); cmd.ProcessState.ExitCode() != 1 {
+			t.Errorf("ended with %v", err)
+		}
+	}
+
+	t.Run("not installed", func(t *testing.T) {
+		folder := profileFolder(t)
+		t.Setenv("WEBVIEW2_BROWSER_EXECUTABLE_FOLDER", folder)
+		explained(t, run(t, folder))
+	})
+
+	// Here the loader finds a library to start the runtime with, and hears from
+	// it later that there is no runtime.
+	t.Run("damaged", func(t *testing.T) {
+		folder := profileFolder(t)
+		library := filepath.Join("EBWebView", "x64", "EmbeddedBrowserWebView.dll")
+		installed, _ := filepath.Glob(filepath.Join(os.Getenv("ProgramFiles(x86)"), "Microsoft", "EdgeWebView", "Application", "*", library))
+		if len(installed) == 0 {
+			t.Fatal("no WebView2 to take the library from")
+		}
+		data, err := os.ReadFile(installed[0])
+		err = errors.Join(err,
+			os.MkdirAll(filepath.Join(folder, filepath.Dir(library)), 0755),
+			os.WriteFile(filepath.Join(folder, library), data, 0644))
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Setenv("WEBVIEW2_BROWSER_EXECUTABLE_FOLDER", folder)
+		explained(t, run(t, folder))
+	})
 }
