@@ -3,7 +3,6 @@ package main
 import (
 	"bytes"
 	"fmt"
-	"log"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -34,7 +33,8 @@ var (
 )
 
 const (
-	appURL = "https://web.whatsapp.com"
+	appURL     = "https://web.whatsapp.com"
+	runtimeURL = "https://developer.microsoft.com/microsoft-edge/webview2/"
 
 	// DWM Window Attributes for Dark Theme
 	DWMWA_USE_IMMERSIVE_DARK_MODE_BEFORE_20H1 = 19
@@ -216,6 +216,12 @@ func quietHoursData(entry string) []byte {
 	return buf[:size]
 }
 
+// explainMissingRuntime says why there is no window. Nobody sees what a program
+// without a console prints.
+func explainMissingRuntime() {
+	_, _ = windows.MessageBox(0, windows.StringToUTF16Ptr("WhatsApp tidak bisa dibuka karena Microsoft Edge WebView2 Runtime tidak ada atau tidak mau jalan.\n\nPasang dari "+runtimeURL+" lalu coba lagi."), windows.StringToUTF16Ptr(windowTitle), windows.MB_OK|windows.MB_ICONERROR)
+}
+
 func main() {
 	inTray := startInTray()
 	_, isSingle := checkSingleInstance(inTray)
@@ -246,7 +252,8 @@ func main() {
 
 	w := webview2.NewWithOptions(opts)
 	if w == nil {
-		log.Fatalln("Gagal inisialisasi WebView2")
+		explainMissingRuntime()
+		os.Exit(1)
 	}
 	defer w.Destroy()
 

@@ -31,7 +31,7 @@ Forked from [Adytm404/whatsapp-web.view](https://github.com/Adytm404/whatsapp-we
 ## Requirements
 
 - Windows 10 version 1809 or newer, 64-bit.
-- The Microsoft Edge WebView2 runtime, preinstalled on Windows 11 and installed on demand on Windows 10.
+- The Microsoft Edge WebView2 runtime. Windows 11 and most Windows 10 machines have it. Where it is missing or damaged, the app says so and where to get it.
 - A phone with WhatsApp, to pair the session once.
 
 ## Install
@@ -142,7 +142,7 @@ Four files under `vendor/github.com/jchv/go-webview2` differ from upstream:
 
 - `pkg/edge/ICoreWebView2_19.go` is new. Upstream wraps the WebView2 runtime only up to `ICoreWebView2_3`, and this binds `MemoryUsageTargetLevel`, the documented way to make WebView2 drop caches without pausing script timers the way `TrySuspend` does. The vtable slot order is taken from `WebView2.h` in the `Microsoft.Web.WebView2` package and is guarded by a compile-time assertion on the vtable size.
 - `webview.go` exposes the embedded Chromium instance so the host can reach that interface, allows the camera, the microphone and notifications, which calls need, and can create the window hidden. The last one is a part of [jchv/go-webview2#85](https://github.com/jchv/go-webview2/pull/85) by Erik Bugge, which upstream has not merged: the window used to be empty until WebView2 was ready, and starting in the tray showed it as well.
-- `pkg/edge/chromium.go` passes a pointer where the runtime writes down which permission a page asks for. Upstream passes a value, so the answer never arrives and the line above has no effect.
+- `pkg/edge/chromium.go` passes a pointer where the runtime writes down which permission a page asks for. Upstream passes a value, so the answer never arrives and the line above has no effect. It also reports a runtime that does not start, where upstream crashes. That is [jchv/go-webview2#87](https://github.com/jchv/go-webview2/pull/87) by Peter Plamondon, which upstream has not merged.
 - `webviewloader/module.go` looks for an installed `WebView2Loader.dll` in `System32` only. Upstream also looks next to the program and in the current folder, so a file of that name in the downloads folder would run inside the app. Without an installed one the copy inside the program is used, as before.
 
 Running `go mod vendor` undoes all four, and the build notices only the first two. CI compares `vendor/` with what `go.sum` pins and fails when anything but these four files differs. Restore them from Git if that happens.
