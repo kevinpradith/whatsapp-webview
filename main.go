@@ -239,6 +239,8 @@ func main() {
 			Height: 750,
 			IconId: 2,
 			Center: true,
+			// Shown below, once it is dark, where it was left, and has a page.
+			StartHidden: true,
 		},
 	}
 
@@ -257,6 +259,8 @@ func main() {
 	restorePlacement(hwnd, !inTray)
 	if inTray {
 		hideToTray(hwnd)
+	} else {
+		procShowNormal.Call(hwnd, swShow)
 	}
 
 	// Bound functions run on the UI thread, which the tray and taskbar calls

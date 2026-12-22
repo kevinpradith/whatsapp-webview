@@ -123,6 +123,7 @@ Start with Windows writes one value, `WhatsAppDesktopLight`, under `HKCU\Softwar
 | `profile.go` | The second account: its name, and what is kept apart by it |
 | `assets.go` | Embeds the injected script and the two document libraries |
 | `main_test.go`, `profile_test.go` | Tests and fuzz targets for what a page or a command line passes in, run on Windows with `go test ./...` |
+| `start_test.go` | Starts the program and watches which windows appear, when `WHATSAPP_EXE` names a build |
 | `web/injected.js` | Page script: notifications, unread count, links, swipe to reply, document overlay |
 | `web/vendor/` | Third-party browser libraries, unmodified, listed below |
 | `web/package.json`, `web/package-lock.json` | Which packages the files in `web/vendor/` come from |
@@ -140,11 +141,11 @@ Start with Windows writes one value, `WhatsAppDesktopLight`, under `HKCU\Softwar
 Four files under `vendor/github.com/jchv/go-webview2` differ from upstream:
 
 - `pkg/edge/ICoreWebView2_19.go` is new. Upstream wraps the WebView2 runtime only up to `ICoreWebView2_3`, and this binds `MemoryUsageTargetLevel`, the documented way to make WebView2 drop caches without pausing script timers the way `TrySuspend` does. The vtable slot order is taken from `WebView2.h` in the `Microsoft.Web.WebView2` package and is guarded by a compile-time assertion on the vtable size.
-- `webview.go` exposes the embedded Chromium instance so the host can reach that interface, and allows the camera, the microphone and notifications, which calls need.
+- `webview.go` exposes the embedded Chromium instance so the host can reach that interface, allows the camera, the microphone and notifications, which calls need, and can create the window hidden. The last one is a part of [jchv/go-webview2#85](https://github.com/jchv/go-webview2/pull/85) by Erik Bugge, which upstream has not merged: the window used to be empty until WebView2 was ready, and starting in the tray showed it as well.
 - `pkg/edge/chromium.go` passes a pointer where the runtime writes down which permission a page asks for. Upstream passes a value, so the answer never arrives and the line above has no effect.
 - `webviewloader/module.go` looks for an installed `WebView2Loader.dll` in `System32` only. Upstream also looks next to the program and in the current folder, so a file of that name in the downloads folder would run inside the app. Without an installed one the copy inside the program is used, as before.
 
-Running `go mod vendor` undoes all four, and the build notices only the first. CI compares `vendor/` with what `go.sum` pins and fails when anything but these four files differs. Restore them from Git if that happens.
+Running `go mod vendor` undoes all four, and the build notices only the first two. CI compares `vendor/` with what `go.sum` pins and fails when anything but these four files differs. Restore them from Git if that happens.
 
 ## Injected page script
 
