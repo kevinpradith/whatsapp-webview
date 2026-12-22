@@ -136,9 +136,7 @@ func hideToTray(hwnd uintptr) {
 
 func restoreFromTray(hwnd uintptr) {
 	setMemoryUsageTargetLevel(edge.COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_NORMAL)
-	procShowNormal.Call(hwnd, swShow)
-	procShowNormal.Call(hwnd, swRestore)
-	procSetFgWindow.Call(hwnd)
+	bringForward(hwnd)
 }
 
 func quitFromTray(hwnd uintptr) {
