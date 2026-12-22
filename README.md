@@ -26,7 +26,7 @@ Forked from [Adytm404/whatsapp-web.view](https://github.com/Adytm404/whatsapp-we
 - Dark title bar and window frame matching the WhatsApp Web header.
 - Lowered WebView2 memory usage target while the window is hidden.
 - Single instance per account: launching the executable again restores the running window instead of starting a second copy.
-- Per-monitor DPI awareness.
+- Per-monitor DPI awareness, also for the size of the first window.
 
 ## Requirements
 

@@ -266,11 +266,9 @@ func main() {
 		AutoFocus: true,
 		WindowOptions: webview2.WindowOptions{
 			Title:  windowTitle,
-			Width:  1100,
-			Height: 750,
 			IconId: 2,
 			Center: true,
-			// Shown below, once it is dark, where it was left, and has a page.
+			// Shown below, once it is dark, has its size and place, and a page.
 			StartHidden: true,
 		},
 	}

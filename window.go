@@ -20,6 +20,9 @@ var (
 	procSetFgWindow        = user32.NewProc("SetForegroundWindow")
 	procAllowSetFgWindow   = user32.NewProc("AllowSetForegroundWindow")
 	procPostMessage        = user32.NewProc("PostMessageW")
+	procSetWindowPos       = user32.NewProc("SetWindowPos")
+	procGetDpiForWindow    = user32.NewProc("GetDpiForWindow")
+	procSystemParameters   = user32.NewProc("SystemParametersInfoW")
 )
 
 const (
@@ -30,6 +33,14 @@ const (
 	swShowMaximized = 3
 
 	wpfRestoreToMaximized = 2
+
+	spiGetWorkArea = 0x30
+	swpNoZOrder    = 0x04
+	swpNoActivate  = 0x10
+
+	// The size of the first window, on a screen at 100 %.
+	firstWidth  = 1100
+	firstHeight = 750
 
 	runKey   = `SOFTWARE\Microsoft\Windows\CurrentVersion\Run`
 	trayFlag = "--tray"
@@ -54,7 +65,7 @@ var placementFile string
 // ----------------------------------------------------------- window placement
 
 // The window size, position and maximized state are kept next to the profile,
-// so the window comes back where it was left instead of centred at 1100x750.
+// so the window comes back where it was left.
 
 func savePlacement(hwnd uintptr) {
 	if placementFile == "" {
@@ -74,16 +85,21 @@ func savePlacement(hwnd uintptr) {
 	_ = os.WriteFile(placementFile, raw, 0644)
 }
 
+func savedPlacement() (wp windowPlacement, ok bool) {
+	raw, err := os.ReadFile(placementFile)
+	if err != nil || len(raw) != int(unsafe.Sizeof(wp)) {
+		return wp, false
+	}
+	copy(unsafe.Slice((*byte)(unsafe.Pointer(&wp)), unsafe.Sizeof(wp)), raw)
+	return wp, wp.Length == uint32(unsafe.Sizeof(wp))
+}
+
 // restorePlacement puts the window back where it was, hidden when the app
 // starts in the tray.
 func restorePlacement(hwnd uintptr, show bool) {
-	raw, err := os.ReadFile(placementFile)
-	var wp windowPlacement
-	if err != nil || len(raw) != int(unsafe.Sizeof(wp)) {
-		return
-	}
-	copy(unsafe.Slice((*byte)(unsafe.Pointer(&wp)), unsafe.Sizeof(wp)), raw)
-	if wp.Length != uint32(unsafe.Sizeof(wp)) {
+	wp, ok := savedPlacement()
+	if !ok {
+		placeFirst(hwnd)
 		return
 	}
 	switch {
@@ -99,6 +115,29 @@ func restorePlacement(hwnd uintptr, show bool) {
 	// Windows moves a placement that would land entirely off screen, which
 	// covers a monitor that has since been unplugged.
 	procSetWindowPlacement.Call(hwnd, uintptr(unsafe.Pointer(&wp)))
+}
+
+// placeFirst gives the window a place when there is no earlier one to go back to.
+func placeFirst(hwnd uintptr) {
+	var area rect
+	if ok, _, _ := procSystemParameters.Call(spiGetWorkArea, 0, uintptr(unsafe.Pointer(&area)), 0); ok == 0 {
+		return
+	}
+	dpi, _, _ := procGetDpiForWindow.Call(hwnd)
+	at := firstPlace(area, int32(dpi))
+	procSetWindowPos.Call(hwnd, 0, uintptr(at.Left), uintptr(at.Top),
+		uintptr(at.Right-at.Left), uintptr(at.Bottom-at.Top), swpNoZOrder|swpNoActivate)
+}
+
+// firstPlace is in the middle of the area the taskbar leaves free and not larger
+// than it. Windows does not enlarge the window of a program that is DPI aware, so
+// on a screen with a higher scale that is done here.
+func firstPlace(area rect, dpi int32) rect {
+	width := min(firstWidth*dpi/96, area.Right-area.Left)
+	height := min(firstHeight*dpi/96, area.Bottom-area.Top)
+	x := area.Left + (area.Right-area.Left-width)/2
+	y := area.Top + (area.Bottom-area.Top-height)/2
+	return rect{x, y, x + width, y + height}
 }
 
 // openMaximized is set when the window was left maximized and starts hidden: a hidden
