@@ -21,7 +21,7 @@ Forked from [Adytm404/whatsapp-web.view](https://github.com/Adytm404/whatsapp-we
 - Swipe to reply: drag a message to the right, or swipe two fingers across it on a touchpad, to open the reply composer.
 - Right click an image for a copy entry: WhatsApp Web swallows the right click, so the WebView2 menu never reaches a photo. Its own menu stays one click away.
 - Documents open in the app: spreadsheets and Word files render in an overlay instead of downloading, with a download button in the overlay for the times the file is wanted on disk. Rendering is local, the file is never uploaded, and the rendered document is confined to a sandboxed frame.
-- Camera and microphone permission for WhatsApp voice and video calls.
+- Camera and microphone for WhatsApp voice and video calls, without a question. That goes for WhatsApp Web alone: another page in the window would have to ask, as in a browser.
 - Persistent session: cookies, LocalStorage, IndexedDB, and service worker data live in a dedicated profile, so the QR code is scanned once.
 - Dark title bar and window frame matching the WhatsApp Web header.
 - Lowered WebView2 memory usage target while the window is hidden.
@@ -141,11 +141,11 @@ Start with Windows writes one value, `WhatsAppDesktopLight`, under `HKCU\Softwar
 Four files under `vendor/github.com/jchv/go-webview2` differ from upstream:
 
 - `pkg/edge/ICoreWebView2_19.go` is new. Upstream wraps the WebView2 runtime only up to `ICoreWebView2_3`, and this binds `MemoryUsageTargetLevel`, the documented way to make WebView2 drop caches without pausing script timers the way `TrySuspend` does. The vtable slot order is taken from `WebView2.h` in the `Microsoft.Web.WebView2` package and is guarded by a compile-time assertion on the vtable size.
-- `webview.go` exposes the embedded Chromium instance so the host can reach that interface, allows the camera, the microphone and notifications, which calls need, and can create the window hidden. The last one is a part of [jchv/go-webview2#85](https://github.com/jchv/go-webview2/pull/85) by Erik Bugge, which upstream has not merged: the window used to be empty until WebView2 was ready, and starting in the tray showed it as well.
-- `pkg/edge/chromium.go` passes a pointer where the runtime writes down which permission a page asks for. Upstream passes a value, so the answer never arrives and the line above has no effect. It also reports a runtime that does not start, where upstream crashes. That is [jchv/go-webview2#87](https://github.com/jchv/go-webview2/pull/87) by Peter Plamondon, which upstream has not merged.
+- `webview.go` exposes the embedded Chromium instance so the host can reach that interface, and can create the window hidden. The latter is a part of [jchv/go-webview2#85](https://github.com/jchv/go-webview2/pull/85) by Erik Bugge, which upstream has not merged: the window used to be empty until WebView2 was ready, and starting in the tray showed it as well.
+- `pkg/edge/chromium.go` asks the host which page may have the camera, the microphone and the like; the answer is `permission` in `main.go`. Upstream gives them to every page alike, and passes a value where the runtime needs a pointer to write down what a page asks for, so not even that works. The file also reports a runtime that does not start, where upstream crashes. That is [jchv/go-webview2#87](https://github.com/jchv/go-webview2/pull/87) by Peter Plamondon, which upstream has not merged.
 - `webviewloader/module.go` looks for an installed `WebView2Loader.dll` in `System32` only. Upstream also looks next to the program and in the current folder, so a file of that name in the downloads folder would run inside the app. Without an installed one the copy inside the program is used, as before.
 
-Running `go mod vendor` undoes all four, and the build notices only the first two. CI compares `vendor/` with what `go.sum` pins and fails when anything but these four files differs. Restore them from Git if that happens.
+Running `go mod vendor` undoes all four, and the build notices all but the last. CI compares `vendor/` with what `go.sum` pins and fails when anything but these four files differs. Restore them from Git if that happens.
 
 ## Injected page script
 

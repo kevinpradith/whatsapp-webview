@@ -11,6 +11,7 @@ import (
 	"unsafe"
 
 	"github.com/jchv/go-webview2"
+	"github.com/jchv/go-webview2/pkg/edge"
 	"golang.org/x/sys/windows"
 )
 
@@ -183,6 +184,23 @@ func externalAddress(raw string) string {
 	return address.String()
 }
 
+// permission answers a page that asks for the camera or the like. WhatsApp Web
+// needs some of it for calls and to paste, and gets that without a question. Any
+// other page does not belong in the window, so there WebView2 asks the person, as
+// a browser does.
+func permission(origin string, kind edge.CoreWebView2PermissionKind) edge.CoreWebView2PermissionState {
+	page, err := url.Parse(origin)
+	if err != nil || page.Scheme+"://"+page.Host != appURL {
+		return edge.CoreWebView2PermissionStateDefault
+	}
+	switch kind {
+	case edge.CoreWebView2PermissionKindCamera, edge.CoreWebView2PermissionKindMicrophone,
+		edge.CoreWebView2PermissionKindNotifications, edge.CoreWebView2PermissionKindClipboardRead:
+		return edge.CoreWebView2PermissionStateAllow
+	}
+	return edge.CoreWebView2PermissionStateDefault
+}
+
 // Windows 11 keeps the do not disturb state in the cloud store, not in
 // SHQueryUserNotificationState, which keeps answering QUNS_ACCEPTS_NOTIFICATIONS
 // while do not disturb is on. The active profile sits as UTF-16 text inside a
@@ -285,6 +303,7 @@ func main() {
 
 	// Closing the window sends it to the tray instead of quitting.
 	setupTray(w, hwnd)
+	trayChromium.PermissionCallback = permission
 
 	restorePlacement(hwnd, !inTray)
 	if inTray {
