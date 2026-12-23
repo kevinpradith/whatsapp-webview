@@ -186,19 +186,25 @@ func ours(address string) bool {
 	return host == ".wa.me" || strings.HasSuffix(host, ".whatsapp.com") || strings.HasSuffix(host, ".whatsapp.net")
 }
 
+// isWhatsAppWeb reports whether an address belongs to the page this window is for.
+// No other page gets more here than in a browser, or an answer when it calls what
+// is bound for this one.
+func isWhatsAppWeb(address string) bool {
+	page, err := url.Parse(address)
+	return err == nil && page.Scheme+"://"+page.Host == appURL
+}
+
 // permission answers a page that asks for the camera or the like. WhatsApp Web
 // needs some of it for calls and to paste, and gets that without a question. Any
-// other page does not belong in the window, so there WebView2 asks the person, as
-// a browser does.
+// other page does not belong in the window, so there WebView2 asks the person or
+// says no by itself.
 func permission(origin string, kind edge.CoreWebView2PermissionKind) edge.CoreWebView2PermissionState {
-	page, err := url.Parse(origin)
-	if err != nil || page.Scheme+"://"+page.Host != appURL {
-		return edge.CoreWebView2PermissionStateDefault
-	}
-	switch kind {
-	case edge.CoreWebView2PermissionKindCamera, edge.CoreWebView2PermissionKindMicrophone,
-		edge.CoreWebView2PermissionKindNotifications, edge.CoreWebView2PermissionKindClipboardRead:
-		return edge.CoreWebView2PermissionStateAllow
+	if isWhatsAppWeb(origin) {
+		switch kind {
+		case edge.CoreWebView2PermissionKindCamera, edge.CoreWebView2PermissionKindMicrophone,
+			edge.CoreWebView2PermissionKindNotifications, edge.CoreWebView2PermissionKindClipboardRead:
+			return edge.CoreWebView2PermissionStateAllow
+		}
 	}
 	return edge.CoreWebView2PermissionStateDefault
 }
@@ -306,6 +312,7 @@ func main() {
 	// Closing the window sends it to the tray instead of quitting.
 	setupTray(w, hwnd)
 	trayChromium.PermissionCallback = permission
+	trayChromium.MayCall = isWhatsAppWeb
 
 	// A link to another site belongs in the default browser, not in this window and
 	// not in a bare one of WebView2. Without WhatsApp in the window somebody has to
