@@ -24,10 +24,11 @@
 (function () {
 	'use strict';
 
-	// The host puts this into every document, so into the frames of other sites
-	// that WhatsApp Web shows as well, such as a YouTube player. Those are left
-	// as they are, and what they call does not reach the host.
-	if (window !== window.top) return;
+	// The host puts this into every document, so also into the frames of other
+	// sites that WhatsApp Web shows, such as a YouTube player, and into the page
+	// on which a network asks for a sign-in. Those are left as they are, and the
+	// host does not answer them.
+	if (window !== window.top || location.origin !== 'https://web.whatsapp.com') return;
 
 	var SHEET_EXT = /\.(xlsx|xlsm|xltx|xls|csv)$/i;
 	var WORD_EXT = /\.docx$/i;

@@ -394,9 +394,11 @@ func standIn(t *testing.T, folder string, hosts []string, handler http.HandlerFu
 	return run(t, folder)
 }
 
-// A page in the place of WhatsApp Web asks for the camera, the microphone and what
-// is on the clipboard, then leads to another page, which asks for the same.
-func TestCameraIsForWhatsAppWebOnly(t *testing.T) {
+// A page in the place of WhatsApp Web asks for the camera and the microphone, for
+// what is on the clipboard, for notifications and for an answer of the program. Then
+// it leads to another page, which asks for the same. There WebView2 asks the person
+// or says no, and the program does not answer.
+func TestOnlyWhatsAppWebIsServed(t *testing.T) {
 	answers := make(chan string, 2)
 	standIn(t, profileFolder(t), []string{"web.whatsapp.com", "www.whatsapp.com"}, func(w http.ResponseWriter, r *http.Request) {
 		if answer := r.URL.Query().Get("answer"); answer != "" {
@@ -407,18 +409,21 @@ func TestCameraIsForWhatsAppWebOnly(t *testing.T) {
 		_, _ = io.WriteString(w, `<!doctype html><title>WhatsApp</title><script>
 			const wish = (promise) => Promise.race([
 				promise.then(() => 'given', (err) => err.message),
-				new Promise((done) => setTimeout(done, 5000, 'the person is asked')),
+				new Promise((done) => setTimeout(done, 5000, 'waits')),
 			]);
 			Promise.all([
 				wish(navigator.mediaDevices.getUserMedia({ audio: true, video: true })),
 				wish(navigator.clipboard.readText()),
+				wish(Notification.requestPermission().then((answer) => { if (answer !== 'granted') throw Error(answer); })),
+				wish(waNotificationsAllowed()),
+				Notification.name,
 			]).then((answers) => fetch('/?answer=' + answers.join(', ')))
 				.then(() => { if (location.host === 'web.whatsapp.com') location = 'https://www.whatsapp.com/'; });
 		</script>`)
 	})
 	for _, expected := range []string{
-		"web.whatsapp.com: given, given",
-		"www.whatsapp.com: the person is asked, the person is asked",
+		"web.whatsapp.com: given, given, given, given, HostNotification",
+		"www.whatsapp.com: waits, waits, denied, waits, Notification",
 	} {
 		select {
 		case answer := <-answers:
@@ -523,7 +528,7 @@ func TestLinksOpenInTheBrowser(t *testing.T) {
 				return
 			}
 			_, _ = io.WriteString(w, page+`<form method="post"></form><script>document.forms[0].submit()</script>`)
-		case "elsewhere.example/frame":
+		case "elsewhere.example/frame", "web.whatsapp.com/frame":
 			html, _ := url.QueryUnescape(r.URL.RawQuery)
 			_, _ = io.WriteString(w, page+html)
 		default:
@@ -565,11 +570,13 @@ func TestLinksOpenInTheBrowser(t *testing.T) {
 		opens(link.expected)
 	}
 
-	// A frame of another site, such as a video that plays in the chat. It has what
+	// A frame, such as a video of another site that plays in the chat. It has what
 	// every browser has, and opens nothing before somebody clicks.
-	show(`<iframe src="https://elsewhere.example/frame?` + url.QueryEscape(
-		`<script>fetch('/' + Notification.name); window.open('OUTSIDE/popup');</script><a href="OUTSIDE/frame" target="_blank">`) + `">`)
-	opens("elsewhere.example/Notification in the app")
-	click(t, left, 0)
-	opens("/frame in the browser")
+	for _, host := range []string{"elsewhere.example", "web.whatsapp.com"} {
+		show(`<iframe src="https://` + host + `/frame?` + url.QueryEscape(
+			`<script>fetch('/' + Notification.name); window.open('OUTSIDE/popup');</script><a href="OUTSIDE/frame" target="_blank">`) + `">`)
+		opens(host + "/Notification in the app")
+		click(t, left, 0)
+		opens("/frame in the browser")
+	}
 }
