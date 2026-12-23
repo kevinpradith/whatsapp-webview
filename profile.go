@@ -79,7 +79,7 @@ func otherAccountLabel() string {
 }
 
 // openOtherAccount starts the other profile. When it already runs, the new
-// copy finds it by window title, brings it forward and exits.
+// copy calls it forward and exits.
 func openOtherAccount() {
 	path := executablePath()
 	if path == "" {
