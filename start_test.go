@@ -5,10 +5,12 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 	"unsafe"
@@ -26,6 +28,9 @@ var (
 	procGetDlgItemText  = user32.NewProc("GetDlgItemTextW")
 	procShowWindowAsync = user32.NewProc("ShowWindowAsync")
 	procIsZoomed        = user32.NewProc("IsZoomed")
+	procSetCursorPos    = user32.NewProc("SetCursorPos")
+	procMouseEvent      = user32.NewProc("mouse_event")
+	procKeybdEvent      = user32.NewProc("keybd_event")
 )
 
 const (
@@ -374,13 +379,28 @@ func browserArguments(t *testing.T, folder, arguments string) {
 	}
 }
 
-// Another page in the place of WhatsApp Web asks for the camera, the microphone
-// and what is on the clipboard, then leads to a page of somebody else, which
-// asks for the same.
-func TestCameraIsForWhatsAppOnly(t *testing.T) {
-	folder := profileFolder(t)
+// standIn starts the program with pages of its own in the place of WhatsApp Web and
+// of the other hosts.
+func standIn(t *testing.T, folder string, hosts []string, handler http.HandlerFunc) *exec.Cmd {
+	t.Helper()
+	pages := httptest.NewTLSServer(handler)
+	t.Cleanup(pages.Close)
+	var rules []string
+	for _, host := range hosts {
+		rules = append(rules, "MAP "+host+" "+pages.Listener.Addr().String())
+	}
+	browserArguments(t, folder, "--use-fake-device-for-media-stream --ignore-certificate-errors "+
+		`--host-resolver-rules="`+strings.Join(rules, ", ")+`"`)
+	return run(t, folder)
+}
+
+// A page in the place of WhatsApp Web asks for the camera and the microphone, for
+// what is on the clipboard, for notifications and for an answer of the program. Then
+// it leads to another page, which asks for the same. There WebView2 asks the person
+// or says no, and the program does not answer.
+func TestOnlyWhatsAppWebIsServed(t *testing.T) {
 	answers := make(chan string, 2)
-	pages := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	standIn(t, profileFolder(t), []string{"web.whatsapp.com", "www.whatsapp.com"}, func(w http.ResponseWriter, r *http.Request) {
 		if answer := r.URL.Query().Get("answer"); answer != "" {
 			answers <- r.Host + ": " + answer
 			return
@@ -389,24 +409,21 @@ func TestCameraIsForWhatsAppOnly(t *testing.T) {
 		_, _ = io.WriteString(w, `<!doctype html><title>WhatsApp</title><script>
 			const wish = (promise) => Promise.race([
 				promise.then(() => 'given', (err) => err.message),
-				new Promise((done) => setTimeout(done, 5000, 'the person is asked')),
+				new Promise((done) => setTimeout(done, 5000, 'waits')),
 			]);
 			Promise.all([
 				wish(navigator.mediaDevices.getUserMedia({ audio: true, video: true })),
 				wish(navigator.clipboard.readText()),
+				wish(Notification.requestPermission().then((answer) => { if (answer !== 'granted') throw Error(answer); })),
+				wish(waNotificationsAllowed()),
+				Notification.name,
 			]).then((answers) => fetch('/?answer=' + answers.join(', ')))
-				.then(() => { if (location.host === 'web.whatsapp.com') location = 'https://elsewhere.example/'; });
+				.then(() => { if (location.host === 'web.whatsapp.com') location = 'https://www.whatsapp.com/'; });
 		</script>`)
-	}))
-	t.Cleanup(pages.Close)
-	server := pages.Listener.Addr().String()
-	browserArguments(t, folder, "--use-fake-device-for-media-stream --ignore-certificate-errors "+
-		`--host-resolver-rules="MAP web.whatsapp.com `+server+`, MAP elsewhere.example `+server+`"`)
-
-	run(t, folder)
+	})
 	for _, expected := range []string{
-		"web.whatsapp.com: given, given",
-		"elsewhere.example: the person is asked, the person is asked",
+		"web.whatsapp.com: given, given, given, given, HostNotification",
+		"www.whatsapp.com: waits, waits, denied, waits, Notification",
 	} {
 		select {
 		case answer := <-answers:
@@ -416,5 +433,150 @@ func TestCameraIsForWhatsAppOnly(t *testing.T) {
 		case <-time.After(time.Minute):
 			t.Fatalf("no answer, expected %q", expected)
 		}
+	}
+}
+
+// click presses a mouse button in the middle of the window, whatever else is open,
+// and holds a key meanwhile if there is one.
+func click(t *testing.T, button, key uintptr) {
+	t.Helper()
+	const (
+		topmost = ^uintptr(0)
+		swpKeep = 0x01 | 0x02 | swpNoActivate
+		up      = 2
+	)
+	hwnd := find("webview")
+	procSetWindowPos.Call(hwnd, topmost, 0, 0, 0, 0, swpKeep)
+	var at rect
+	procGetWindowRect.Call(hwnd, uintptr(unsafe.Pointer(&at)))
+	procSetCursorPos.Call(uintptr((at.Left+at.Right)/2), uintptr((at.Top+at.Bottom)/2))
+	if key != 0 {
+		procKeybdEvent.Call(key, 0, 0, 0)
+		defer procKeybdEvent.Call(key, 0, up, 0)
+	}
+	procMouseEvent.Call(button, 0, 0, 0, 0)
+	procMouseEvent.Call(button*up, 0, 0, 0, 0)
+}
+
+// Somebody clicks links in the window. The page stays, and what leads to another
+// site opens in the default browser.
+func TestLinksOpenInTheBrowser(t *testing.T) {
+	const page = `<!doctype html><title>WhatsApp</title><link rel="icon" href="data:,">
+		<style>a, iframe { position: fixed; inset: 0; width: 100%; height: 100%; border: 0 }</style><body>`
+	opened := make(chan string, 16)
+	opens := func(expected string) {
+		t.Helper()
+		select {
+		case got := <-opened:
+			if got != expected {
+				t.Errorf("%s, not %s", got, expected)
+			}
+		case <-time.After(time.Minute):
+			t.Fatalf("nothing opens, not %s", expected)
+		}
+	}
+
+	outside := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/opened" {
+			what, _ := url.QueryUnescape(r.URL.RawQuery)
+			opened <- what
+			return
+		}
+		// Who starts a browser with an address did not come from a site, and a window
+		// of WebView2 does. WebView2 can ask for a page and then not show it, so what
+		// counts is that the script in it runs.
+		where := "the browser"
+		if r.Header.Get("Sec-Fetch-Site") != "none" {
+			where = "a window of WebView2"
+		}
+		w.Header().Set("Content-Type", "text/html")
+		_, _ = io.WriteString(w, page+`<script>fetch('/opened?`+r.URL.Path+" in "+where+`')</script>`)
+	}))
+	t.Cleanup(outside.Close)
+
+	next, ready, signedIn := make(chan string), make(chan bool), atomic.Bool{}
+	standIn(t, profileFolder(t), []string{"web.whatsapp.com", "chat.whatsapp.com", "elsewhere.example"}, func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/html")
+		switch r.Host + r.URL.Path {
+		case "web.whatsapp.com/":
+			// The network wants somebody to sign in first.
+			if !signedIn.Load() {
+				http.Redirect(w, r, "https://elsewhere.example/sign-in", http.StatusFound)
+				return
+			}
+			_, _ = io.WriteString(w, page+`<script>(async () => {
+				for (;;) {
+					document.body.innerHTML = await (await fetch('/next')).text();
+					const frame = document.querySelector('iframe');
+					if (frame) await new Promise((loaded) => { frame.onload = loaded; });
+					await new Promise((painted) => setTimeout(painted, 500));
+					await fetch('/ready');
+				}
+			})();</script>`)
+		case "web.whatsapp.com/next":
+			select {
+			case html := <-next:
+				_, _ = io.WriteString(w, html)
+			case <-r.Context().Done():
+			}
+		case "web.whatsapp.com/ready":
+			ready <- true
+		case "elsewhere.example/sign-in":
+			if r.Method == http.MethodPost {
+				signedIn.Store(true)
+				http.Redirect(w, r, "https://web.whatsapp.com/", http.StatusSeeOther)
+				return
+			}
+			_, _ = io.WriteString(w, page+`<form method="post"></form><script>document.forms[0].submit()</script>`)
+		case "elsewhere.example/frame", "web.whatsapp.com/frame":
+			html, _ := url.QueryUnescape(r.URL.RawQuery)
+			_, _ = io.WriteString(w, page+html)
+		default:
+			opened <- r.Host + r.URL.Path + " in the app"
+			_, _ = io.WriteString(w, page)
+		}
+	})
+	show := func(html string) {
+		t.Helper()
+		select {
+		case next <- strings.ReplaceAll(html, "OUTSIDE", outside.URL):
+			<-ready
+		case <-time.After(time.Minute):
+			t.Fatal("the window does not show the page")
+		}
+	}
+
+	const (
+		left    = 0x02
+		middle  = 0x20
+		control = 0x11
+	)
+	for _, link := range []struct {
+		html        string
+		button, key uintptr
+		expected    string
+	}{
+		{`<a href="OUTSIDE/link">`, left, 0, "/link in the browser"},
+		{`<a href="OUTSIDE/new-window" target="_blank">`, left, 0, "/new-window in the browser"},
+		{`<a href="OUTSIDE/middle-button">`, middle, 0, "/middle-button in the browser"},
+		{`<a href="OUTSIDE/control">`, left, control, "/control in the browser"},
+		{`<a onclick="window.open('OUTSIDE/open')">`, left, 0, "/open in the browser"},
+		{`<a onclick="location = 'OUTSIDE/location'">`, left, 0, "/location in the browser"},
+		{`<a href="OUTSIDE/stray-percent#100%" target="_blank">`, left, 0, "/stray-percent in the browser"},
+		{`<a href="https://chat.whatsapp.com/invite" target="_blank">`, left, 0, "chat.whatsapp.com/invite in the app"},
+	} {
+		show(link.html)
+		click(t, link.button, link.key)
+		opens(link.expected)
+	}
+
+	// A frame, such as a video of another site that plays in the chat. It has what
+	// every browser has, and opens nothing before somebody clicks.
+	for _, host := range []string{"elsewhere.example", "web.whatsapp.com"} {
+		show(`<iframe src="https://` + host + `/frame?` + url.QueryEscape(
+			`<script>fetch('/' + Notification.name); window.open('OUTSIDE/popup');</script><a href="OUTSIDE/frame" target="_blank">`) + `">`)
+		opens(host + "/Notification in the app")
+		click(t, left, 0)
+		opens("/frame in the browser")
 	}
 }

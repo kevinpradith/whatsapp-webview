@@ -102,6 +102,7 @@ jobs:
           diff - <(git status --porcelain -- vendor) <<'EOF'
            D vendor/github.com/jchv/go-webview2/pkg/edge/ICoreWebView2_19.go
            M vendor/github.com/jchv/go-webview2/pkg/edge/chromium.go
+           D vendor/github.com/jchv/go-webview2/pkg/edge/links.go
            M vendor/github.com/jchv/go-webview2/webview.go
            M vendor/github.com/jchv/go-webview2/webviewloader/module.go
           EOF

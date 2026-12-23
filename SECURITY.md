@@ -18,7 +18,7 @@ it is not one within thirty.
 This is a desktop wrapper around `https://web.whatsapp.com` in Microsoft Edge
 WebView2. Issues in WhatsApp Web itself, in WebView2, or in Windows belong to
 their vendors. In scope are the wrapper's own code: the tray, notifications,
-badge, injected scripts under `web/`, the four patches under
+badge, links, injected scripts under `web/`, the patches under
 `vendor/github.com/jchv/go-webview2`, and the release workflow that builds
 `WhatsApp.exe`.
 

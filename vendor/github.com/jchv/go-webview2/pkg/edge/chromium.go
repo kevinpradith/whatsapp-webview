@@ -47,6 +47,10 @@ type Chromium struct {
 	// for, and gives it to every page alike.
 	PermissionCallback func(origin string, kind CoreWebView2PermissionKind) CoreWebView2PermissionState
 
+	// Patched: decides which page may call what the program binds. Upstream answers
+	// every page.
+	MayCall func(page string) bool
+
 	// Callbacks
 	MessageCallback              func(string)
 	WebResourceRequestedCallback func(request *ICoreWebView2WebResourceRequest, args *ICoreWebView2WebResourceRequestedEventArgs)
@@ -249,6 +253,9 @@ func (e *Chromium) CreateCoreWebView2ControllerCompleted(res uintptr, controller
 }
 
 func (e *Chromium) MessageReceived(sender *ICoreWebView2, args *iCoreWebView2WebMessageReceivedEventArgs) uintptr {
+	if e.MayCall != nil && !e.MayCall(text(args.vtbl.GetSource, unsafe.Pointer(args))) {
+		return 0
+	}
 	var message *uint16
 	_, _, _ = args.vtbl.TryGetWebMessageAsString.Call(
 		uintptr(unsafe.Pointer(args)),
@@ -281,13 +288,7 @@ func (e *Chromium) PermissionRequested(_ *ICoreWebView2, args *iCoreWebView2Perm
 	)
 	var result CoreWebView2PermissionState
 	if e.PermissionCallback != nil {
-		var origin *uint16
-		_, _, _ = args.vtbl.GetURI.Call(
-			uintptr(unsafe.Pointer(args)),
-			uintptr(unsafe.Pointer(&origin)),
-		)
-		result = e.PermissionCallback(w32.Utf16PtrToString(origin), kind)
-		windows.CoTaskMemFree(unsafe.Pointer(origin))
+		result = e.PermissionCallback(text(args.vtbl.GetURI, unsafe.Pointer(args)), kind)
 	} else if e.globalPermission != nil {
 		result = *e.globalPermission
 	} else {
