@@ -142,39 +142,29 @@ func getUserDataDir() string {
 	return dir
 }
 
-// openExternal hands a link to the default browser or mail program.
-func openExternal(raw string) {
-	address := externalAddress(raw)
-	if address == "" {
-		return
-	}
+// openExternal hands an address to the default browser.
+func openExternal(address string) {
 	_ = windows.ShellExecute(0, windows.StringToUTF16Ptr("open"), windows.StringToUTF16Ptr(address), nil, nil, swShowNormal)
 }
 
-// externalAddress returns what may be opened for a link, or "". Only web and
-// mail links are accepted: the page decides what is passed here, and nothing it
-// sends may become a local file or a custom protocol handler.
+// externalAddress returns what the default browser is to open for a link, or "" for
+// one that is left to WebView2. Only web addresses go outside: a page decides what
+// is passed here, and nothing it sends may become a local file or a custom protocol
+// handler. A mail link needs no help, WebView2 starts the mail program by itself.
 //
 // Windows puts the address on the command line of the program that opens it,
 // where a space, a quote or a backslash can end it and begin another argument.
 // Those are not allowed in an address (RFC 3986, section 2) and are escaped,
 // like everything else that is not.
 func externalAddress(raw string) string {
-	link, err := url.Parse(raw)
-	if err != nil {
+	scheme, rest, _ := strings.Cut(raw, "://")
+	scheme = strings.ToLower(scheme)
+	if scheme != "http" && scheme != "https" || ours(raw) {
 		return ""
 	}
-	switch strings.ToLower(link.Scheme) {
-	case "http", "https":
-		if link.Host == "" {
-			return ""
-		}
-	case "mailto":
-	default:
-		return ""
-	}
-	var address strings.Builder
-	for _, c := range []byte(link.String()) {
+	address := strings.Builder{}
+	address.WriteString(scheme + "://")
+	for _, c := range []byte(rest) {
 		if c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' || strings.IndexByte("-._~:/?#[]@!$&'()*+,;=%", c) >= 0 {
 			address.WriteByte(c)
 		} else {
@@ -182,6 +172,18 @@ func externalAddress(raw string) string {
 		}
 	}
 	return address.String()
+}
+
+// ours reports whether an address is one of WhatsApp's own. Group invites, wa.me and
+// the like open inside the app. An address that Go refuses to read, for example
+// because it ends in "100%", is not, although a browser opens it.
+func ours(address string) bool {
+	page, err := url.Parse(address)
+	if err != nil {
+		return false
+	}
+	host := "." + strings.ToLower(page.Hostname())
+	return host == ".wa.me" || strings.HasSuffix(host, ".whatsapp.com") || strings.HasSuffix(host, ".whatsapp.net")
 }
 
 // permission answers a page that asks for the camera or the like. WhatsApp Web
@@ -305,6 +307,21 @@ func main() {
 	setupTray(w, hwnd)
 	trayChromium.PermissionCallback = permission
 
+	// A link to another site belongs in the default browser, not in this window and
+	// not in a bare one of WebView2. Without WhatsApp in the window somebody has to
+	// sign in to their network first, and that has to go on in here.
+	trayChromium.HandleLinks(func(link edge.Link) bool {
+		address := externalAddress(link.Address)
+		if address == "" || !ours(link.Page) {
+			return false
+		}
+		if !link.Popup {
+			// WebView2 waits for the answer, so nothing opens before it has one.
+			w.Dispatch(func() { openExternal(address) })
+		}
+		return true
+	})
+
 	restorePlacement(hwnd, !inTray)
 	if inTray {
 		hideToTray(hwnd)
@@ -318,7 +335,6 @@ func main() {
 	_ = w.Bind("waNotify", showNotification)
 	_ = w.Bind("waNotificationsAllowed", notificationsAllowed)
 	_ = w.Bind("waSetUnread", setUnread)
-	_ = w.Bind("waOpenExternal", openExternal)
 
 	// Evaluate a document library on demand. Host evaluated scripts are not
 	// subject to the page Content Security Policy, unlike a page side eval.

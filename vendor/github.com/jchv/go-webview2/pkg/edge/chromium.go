@@ -281,13 +281,7 @@ func (e *Chromium) PermissionRequested(_ *ICoreWebView2, args *iCoreWebView2Perm
 	)
 	var result CoreWebView2PermissionState
 	if e.PermissionCallback != nil {
-		var origin *uint16
-		_, _, _ = args.vtbl.GetURI.Call(
-			uintptr(unsafe.Pointer(args)),
-			uintptr(unsafe.Pointer(&origin)),
-		)
-		result = e.PermissionCallback(w32.Utf16PtrToString(origin), kind)
-		windows.CoTaskMemFree(unsafe.Pointer(origin))
+		result = e.PermissionCallback(text(args.vtbl.GetURI, unsafe.Pointer(args)), kind)
 	} else if e.globalPermission != nil {
 		result = *e.globalPermission
 	} else {
