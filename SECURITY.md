@@ -22,6 +22,6 @@ badge, links, injected scripts under `web/`, the patches under
 `vendor/github.com/jchv/go-webview2`, and the release workflow that builds
 `WhatsApp.exe`.
 
-Every release publishes a SHA-256 file next to the executable. Verify it before
-running a downloaded build. Releases after v1.4.0 are also signed, see
-[Install](README.md#install).
+Every release has a SHA-256 file next to the executable, and releases after v1.4.0
+also carry a proof of where they were built.
+[Check the download](README.md#check-the-download) before you run it.

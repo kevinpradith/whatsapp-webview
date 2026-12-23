@@ -325,9 +325,9 @@
 
 	// ----------------------------------------------------------- image copy
 
-	// WhatsApp Web swallows the right click on a message, so the WebView2 menu
-	// with its copy entry never appears on a photo. This puts a small menu
-	// there instead, with the WhatsApp menu still one click away.
+	// The app runs without the right click menu of WebView2, which has an entry to
+	// copy a picture. This puts a small menu there instead, with the WhatsApp menu
+	// still one click away.
 	var imageMenu = null;
 
 	function closeImageMenu() {
