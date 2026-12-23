@@ -379,9 +379,9 @@ func browserArguments(t *testing.T, folder, arguments string) {
 	}
 }
 
-// standIn starts the program with pages of its own in the place of WhatsApp Web and
-// of the other hosts.
-func standIn(t *testing.T, folder string, hosts []string, handler http.HandlerFunc) *exec.Cmd {
+// standIn answers in the place of the hosts, and returns the rules by which a
+// browser finds it there.
+func standIn(t *testing.T, hosts []string, handler http.Handler) string {
 	t.Helper()
 	pages := httptest.NewTLSServer(handler)
 	t.Cleanup(pages.Close)
@@ -389,9 +389,17 @@ func standIn(t *testing.T, folder string, hosts []string, handler http.HandlerFu
 	for _, host := range hosts {
 		rules = append(rules, "MAP "+host+" "+pages.Listener.Addr().String())
 	}
+	return strings.Join(rules, ", ")
+}
+
+// runWith starts the program with pages of its own in the place of WhatsApp Web and
+// of the other hosts.
+func runWith(t *testing.T, hosts []string, handler http.HandlerFunc) {
+	t.Helper()
+	folder := profileFolder(t)
 	browserArguments(t, folder, "--use-fake-device-for-media-stream --ignore-certificate-errors "+
-		`--host-resolver-rules="`+strings.Join(rules, ", ")+`"`)
-	return run(t, folder)
+		`--host-resolver-rules="`+standIn(t, hosts, handler)+`"`)
+	run(t, folder)
 }
 
 // A page in the place of WhatsApp Web asks for the camera and the microphone, for
@@ -400,7 +408,7 @@ func standIn(t *testing.T, folder string, hosts []string, handler http.HandlerFu
 // or says no, and the program does not answer.
 func TestOnlyWhatsAppWebIsServed(t *testing.T) {
 	answers := make(chan string, 2)
-	standIn(t, profileFolder(t), []string{"web.whatsapp.com", "www.whatsapp.com"}, func(w http.ResponseWriter, r *http.Request) {
+	runWith(t, []string{"web.whatsapp.com", "www.whatsapp.com"}, func(w http.ResponseWriter, r *http.Request) {
 		if answer := r.URL.Query().Get("answer"); answer != "" {
 			answers <- r.Host + ": " + answer
 			return
@@ -495,7 +503,7 @@ func TestLinksOpenInTheBrowser(t *testing.T) {
 	t.Cleanup(outside.Close)
 
 	next, ready, signedIn := make(chan string), make(chan bool), atomic.Bool{}
-	standIn(t, profileFolder(t), []string{"web.whatsapp.com", "chat.whatsapp.com", "elsewhere.example"}, func(w http.ResponseWriter, r *http.Request) {
+	runWith(t, []string{"web.whatsapp.com", "chat.whatsapp.com", "elsewhere.example"}, func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "text/html")
 		switch r.Host + r.URL.Path {
 		case "web.whatsapp.com/":
