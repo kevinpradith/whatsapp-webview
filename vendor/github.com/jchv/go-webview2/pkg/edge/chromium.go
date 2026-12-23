@@ -43,6 +43,10 @@ type Chromium struct {
 	permissions      map[CoreWebView2PermissionKind]CoreWebView2PermissionState
 	globalPermission *CoreWebView2PermissionState
 
+	// Patched: decides for each page that asks. Upstream knows only what is asked
+	// for, and gives it to every page alike.
+	PermissionCallback func(origin string, kind CoreWebView2PermissionKind) CoreWebView2PermissionState
+
 	// Callbacks
 	MessageCallback              func(string)
 	WebResourceRequestedCallback func(request *ICoreWebView2WebResourceRequest, args *ICoreWebView2WebResourceRequestedEventArgs)
@@ -276,7 +280,15 @@ func (e *Chromium) PermissionRequested(_ *ICoreWebView2, args *iCoreWebView2Perm
 		uintptr(unsafe.Pointer(&kind)),
 	)
 	var result CoreWebView2PermissionState
-	if e.globalPermission != nil {
+	if e.PermissionCallback != nil {
+		var origin *uint16
+		_, _, _ = args.vtbl.GetURI.Call(
+			uintptr(unsafe.Pointer(args)),
+			uintptr(unsafe.Pointer(&origin)),
+		)
+		result = e.PermissionCallback(w32.Utf16PtrToString(origin), kind)
+		windows.CoTaskMemFree(unsafe.Pointer(origin))
+	} else if e.globalPermission != nil {
 		result = *e.globalPermission
 	} else {
 		var ok bool

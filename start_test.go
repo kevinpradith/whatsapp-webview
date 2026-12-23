@@ -2,6 +2,9 @@ package main
 
 import (
 	"errors"
+	"io"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -341,4 +344,77 @@ func TestMissingRuntimeIsExplained(t *testing.T) {
 		t.Setenv("WEBVIEW2_BROWSER_EXECUTABLE_FOLDER", folder)
 		explained(t, run(t, folder))
 	})
+}
+
+// browserArguments starts the program with arguments for the browser inside its
+// window. WebView2 reads them from the environment, but not in a program that
+// runs as administrator, which is what CI does. There they come from the
+// registry, under the name of the program: a copy, so that nothing left behind
+// could ever reach the WhatsApp.exe somebody uses.
+func browserArguments(t *testing.T, folder, arguments string) {
+	t.Helper()
+	t.Setenv("WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS", arguments)
+	if !windows.GetCurrentProcessToken().IsElevated() {
+		return
+	}
+	program, err := os.ReadFile(os.Getenv("WHATSAPP_EXE"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	const name = "whatsapp-webview-test.exe"
+	if err := os.WriteFile(filepath.Join(folder, name), program, 0755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("WHATSAPP_EXE", filepath.Join(folder, name))
+
+	const key = `HKLM\SOFTWARE\Policies\Microsoft\Edge\WebView2\AdditionalBrowserArguments`
+	t.Cleanup(func() { _ = exec.Command("reg", "delete", key, "/v", name, "/f").Run() })
+	if output, err := exec.Command("reg", "add", key, "/v", name, "/d", arguments, "/f").CombinedOutput(); err != nil {
+		t.Fatalf("%v: %s", err, output)
+	}
+}
+
+// Another page in the place of WhatsApp Web asks for the camera, the microphone
+// and what is on the clipboard, then leads to a page of somebody else, which
+// asks for the same.
+func TestCameraIsForWhatsAppOnly(t *testing.T) {
+	folder := profileFolder(t)
+	answers := make(chan string, 2)
+	pages := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if answer := r.URL.Query().Get("answer"); answer != "" {
+			answers <- r.Host + ": " + answer
+			return
+		}
+		w.Header().Set("Content-Type", "text/html")
+		_, _ = io.WriteString(w, `<!doctype html><title>WhatsApp</title><script>
+			const wish = (promise) => Promise.race([
+				promise.then(() => 'given', (err) => err.message),
+				new Promise((done) => setTimeout(done, 5000, 'the person is asked')),
+			]);
+			Promise.all([
+				wish(navigator.mediaDevices.getUserMedia({ audio: true, video: true })),
+				wish(navigator.clipboard.readText()),
+			]).then((answers) => fetch('/?answer=' + answers.join(', ')))
+				.then(() => { if (location.host === 'web.whatsapp.com') location = 'https://elsewhere.example/'; });
+		</script>`)
+	}))
+	t.Cleanup(pages.Close)
+	server := pages.Listener.Addr().String()
+	browserArguments(t, folder, "--use-fake-device-for-media-stream --ignore-certificate-errors "+
+		`--host-resolver-rules="MAP web.whatsapp.com `+server+`, MAP elsewhere.example `+server+`"`)
+
+	run(t, folder)
+	for _, expected := range []string{
+		"web.whatsapp.com: given, given",
+		"elsewhere.example: the person is asked, the person is asked",
+	} {
+		select {
+		case answer := <-answers:
+			if answer != expected {
+				t.Errorf("%q, not %q", answer, expected)
+			}
+		case <-time.After(time.Minute):
+			t.Fatalf("no answer, expected %q", expected)
+		}
+	}
 }
