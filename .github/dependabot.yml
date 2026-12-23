@@ -1,7 +1,7 @@
 version: 2
 updates:
   # Go modules are deliberately left out. vendor/github.com/jchv/go-webview2
-  # carries the hand-written patches the README lists, and any automated module
+  # carries the hand-written patches docs/internals.md lists, and any automated module
   # bump re-runs go mod vendor, which undoes them. Go dependencies are upgraded
   # by hand and the patches re-applied. Security alerts for go.mod still arrive
   # through Dependabot alerts.
@@ -16,8 +16,8 @@ updates:
     groups:
       actions:
         patterns: ['*']
-  # The libraries in web/vendor. The files have to be copied by hand, as the
-  # README says; CI fails until they are.
+  # The libraries in web/vendor. The files have to be copied by hand, as
+  # CONTRIBUTING.md says; CI fails until they are.
   - package-ecosystem: npm
     directory: /web
     schedule:

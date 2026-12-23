@@ -83,7 +83,7 @@ jobs:
 
   # A review shows what somebody writes, not what a library or a .dll in vendor/
   # was swapped for. go.sum knows what belongs there, so everything in vendor/
-  # has to be that, except for the patches the README lists.
+  # has to be that, except for the patches docs/internals.md lists.
   vendor:
     name: Compare vendor with go.sum
     runs-on: ubuntu-latest
