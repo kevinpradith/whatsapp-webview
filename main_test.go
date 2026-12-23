@@ -4,6 +4,8 @@ import (
 	"net/url"
 	"regexp"
 	"testing"
+
+	"github.com/jchv/go-webview2/pkg/edge"
 )
 
 var links = map[string]string{
@@ -60,4 +62,40 @@ func FuzzExternalAddress(f *testing.F) {
 			t.Errorf("%q leads to %q, not %q", raw, opened.Host, wanted.Host)
 		}
 	})
+}
+
+func TestPermission(t *testing.T) {
+	const (
+		allow = edge.CoreWebView2PermissionStateAllow
+		ask   = edge.CoreWebView2PermissionStateDefault
+	)
+	for _, asked := range []struct {
+		origin   string
+		kind     edge.CoreWebView2PermissionKind
+		expected edge.CoreWebView2PermissionState
+	}{
+		{"https://web.whatsapp.com/", edge.CoreWebView2PermissionKindCamera, allow},
+		{"https://web.whatsapp.com/", edge.CoreWebView2PermissionKindMicrophone, allow},
+		{"https://web.whatsapp.com/", edge.CoreWebView2PermissionKindNotifications, allow},
+		{"https://web.whatsapp.com/", edge.CoreWebView2PermissionKindClipboardRead, allow},
+		{"https://web.whatsapp.com", edge.CoreWebView2PermissionKindCamera, allow},
+
+		// Not something WhatsApp Web uses.
+		{"https://web.whatsapp.com/", edge.CoreWebView2PermissionKindGeolocation, ask},
+		{"https://web.whatsapp.com/", edge.CoreWebView2PermissionKindUnknownPermission, ask},
+
+		// Somebody else, however close the address comes.
+		{"https://example.com/", edge.CoreWebView2PermissionKindCamera, ask},
+		{"https://whatsapp.com/", edge.CoreWebView2PermissionKindCamera, ask},
+		{"https://web.whatsapp.com.example/", edge.CoreWebView2PermissionKindCamera, ask},
+		{"https://web.whatsapp.com@example.com/", edge.CoreWebView2PermissionKindCamera, ask},
+		{"https://web.whatsapp.com:8443/", edge.CoreWebView2PermissionKindCamera, ask},
+		{"http://web.whatsapp.com/", edge.CoreWebView2PermissionKindCamera, ask},
+		{"", edge.CoreWebView2PermissionKindCamera, ask},
+		{"https://%", edge.CoreWebView2PermissionKindCamera, ask},
+	} {
+		if state := permission(asked.origin, asked.kind); state != asked.expected {
+			t.Errorf("%q asks for %d: %d, not %d", asked.origin, asked.kind, state, asked.expected)
+		}
+	}
 }
