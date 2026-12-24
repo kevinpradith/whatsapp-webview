@@ -120,6 +120,9 @@ A document comes from somebody else, so nothing in it may run. What the librarie
 make of it goes into a frame with an empty `sandbox` attribute. That does not depend
 on a list of things to remove from the document.
 
+What is pressed in the frame stays there. `Esc` reaches the program all the same,
+which tells the page to close the document.
+
 Both libraries look for a module loader before they put themselves into the window,
 and WhatsApp Web has one. SheetJS then leaves an empty `window.XLSX` behind.
 `documentLibrary` in `assets.go` hides the loader from them.

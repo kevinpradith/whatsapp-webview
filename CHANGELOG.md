@@ -34,6 +34,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The place of the window is kept when Windows shuts down.
 - Links in embedded pages, such as the player of a video, open in the browser.
   They opened nowhere, and neither did a link with a stray percent sign.
+- An open document scrolls with the keyboard at once, and `Esc` closes it also after
+  a click in it. While it is open, `Tab` no longer reaches the page behind.
+- The menu of a picture shows in the list of unread messages too. It opened behind.
 
 ### Security
 

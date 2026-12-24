@@ -64,9 +64,9 @@ go test .
 ```
 
 With `WHATSAPP_EXE` set, the tests start your build. They open and close windows,
-move the mouse, click, and open pages in your default browser, so leave the computer
-alone for about a minute. Without it, only the tests run that need no window. The
-page script is tested in Edge, on a page that stands in for WhatsApp Web.
+move the mouse, click, press keys, and open pages in your default browser, so leave
+the computer alone for about a minute. Without it, only the tests run that need no
+window. The page script is tested in Edge, on a page that stands in for WhatsApp Web.
 
 On Linux only the first three lines work, the second one as `GOOS=windows go vet .`.
 CI runs everything on every pull request.
