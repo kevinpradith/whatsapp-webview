@@ -6,6 +6,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"strings"
 	"testing"
 	"time"
 )
@@ -45,12 +46,20 @@ func press(t *testing.T, keys ...uintptr) {
 	}
 }
 
-// Somebody opens a Word document, clicks in it and closes it with Escape.
+// Somebody opens a Word document, clicks in it and follows its links with the
+// keyboard. WhatsApp Web's policy refuses other sites in a frame, as it does here.
+// Escape closes the document.
 func TestDocument(t *testing.T) {
 	happened := make(events, 16)
-	document := wordDocument(t, `<w:p><w:r><w:t>Undangan</w:t></w:r></w:p>`)
+	outside := anotherSite(t, happened)
+	link := func(address string) string {
+		return `<w:p><w:r><w:fldChar w:fldCharType="begin"/></w:r><w:r><w:instrText>HYPERLINK "` + address + `"</w:instrText></w:r>` +
+			`<w:r><w:fldChar w:fldCharType="separate"/></w:r><w:r><w:t>` + address + `</w:t></w:r><w:r><w:fldChar w:fldCharType="end"/></w:r></w:p>`
+	}
+	document := wordDocument(t, strings.Repeat(`<w:p><w:r><w:t>Undangan</w:t></w:r></w:p>`, 60)+
+		link(outside+"/link")+link("https://chat.whatsapp.com/invite"))
 
-	runWith(t, []string{"web.whatsapp.com"}, func(w http.ResponseWriter, r *http.Request) {
+	runWith(t, []string{"web.whatsapp.com", "chat.whatsapp.com"}, func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case "/undangan.docx":
 			_, _ = w.Write(document)
@@ -61,6 +70,12 @@ func TestDocument(t *testing.T) {
 			return
 		}
 		w.Header().Set("Content-Type", "text/html")
+		if r.Host != "web.whatsapp.com" {
+			// The script only runs in a window without the sandbox of the document.
+			_, _ = io.WriteString(w, page+`<script>fetch('/happened?a page of WhatsApp opens in the app')</script>`)
+			return
+		}
+		w.Header().Set("Content-Security-Policy", "frame-src 'self' blob: data:")
 		_, _ = io.WriteString(w, page+`<body><script>(async () => {
 			const frame = () => document.querySelector('iframe');
 			const pause = () => new Promise((done) => setTimeout(done, 500));
@@ -74,7 +89,15 @@ func TestDocument(t *testing.T) {
 	})
 	happened.next(t, "the document is open")
 
-	const escape = 0x1B
+	const (
+		tab    = 0x09
+		enter  = 0x0D
+		escape = 0x1B
+	)
+	press(t, tab, enter)
+	happened.next(t, "/link in the browser")
+	press(t, tab, tab, enter)
+	happened.next(t, "a page of WhatsApp opens in the app")
 	press(t, escape)
 	happened.next(t, "the document is closed")
 }

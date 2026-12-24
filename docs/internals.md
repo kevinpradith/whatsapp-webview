@@ -117,11 +117,18 @@ Each is loaded with the first document that needs it:
 | [mammoth.js](https://github.com/mwilliamson/mammoth.js) | 1.13.1 | BSD-2-Clause | Word documents |
 
 A document comes from somebody else, so nothing in it may run. What the libraries
-make of it goes into a frame with an empty `sandbox` attribute. That does not depend
-on a list of things to remove from the document.
+make of it goes into a frame whose `sandbox` attribute lets a link open a window and
+nothing else. That does not depend on a list of things to remove from the document.
 
-What is pressed in the frame stays there. `Esc` reaches the program all the same,
-which tells the page to close the document.
+- A web or mail address opens a new window, which the program treats like any other
+  link. In the frame the policy of WhatsApp Web refuses it, and the error would take
+  the place of the document.
+- A link to a place in the document, as in a table of contents, gets `about:srcdoc`
+  in front. The frame has the base address of WhatsApp Web, which would load there
+  instead.
+- Any other link, for example to a file, loses its address.
+- What is pressed in the frame stays there. `Esc` reaches the program all the same,
+  which tells the page to close the document.
 
 Both libraries look for a module loader before they put themselves into the window,
 and WhatsApp Web has one. SheetJS then leaves an empty `window.XLSX` behind.
