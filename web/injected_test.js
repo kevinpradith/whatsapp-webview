@@ -67,6 +67,21 @@ async function openWorkbook(sheets) {
 	return open('absensi.xlsx', write(book, { type: 'array' }));
 }
 
+// A Word document is a zip with this file in it, and SheetJS writes those too.
+async function openLetter(...paragraphs) {
+	const { utils, write } = window.XLSX.CFB;
+	const zip = utils.cfb_new();
+	utils.cfb_add(zip, '/word/document.xml', new TextEncoder().encode(
+		'<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body>' +
+		paragraphs.map((paragraph) => `<w:p>${paragraph}</w:p>`).join('') + '</w:body></w:document>'));
+	return open('undangan.docx', write(zip, { fileType: 'zip', type: 'array' }));
+}
+
+const field = (kind) => `<w:r><w:fldChar w:fldCharType="${kind}"/></w:r>`;
+const written = (text) => `<w:r><w:t>${text}</w:t></w:r>`;
+const linkTo = (address) => field('begin') + `<w:r><w:instrText>HYPERLINK "${address}"</w:instrText></w:r>` +
+	field('separate') + written(address) + field('end');
+
 // The modules of WhatsApp Web that show the menu of a chat, and what a person
 // picks there to read `chat` without a receipt.
 function peekAt(chat) {
@@ -196,7 +211,7 @@ const tests = {
 		const { frame, inside } = await openWorkbook({
 			Absensi: [['<img src=x onerror=alert(1)>', 20]], Kedua: [['kedua']],
 		});
-		same(frame.getAttribute('sandbox'), '', 'sandbox');
+		same(frame.sandbox.value, 'allow-popups allow-popups-to-escape-sandbox', 'sandbox');
 		same(inside.querySelector('img'), null, 'an element from a cell');
 		same(inside.querySelector('table').textContent.includes('20'), true, 'the number');
 		const second = button('Kedua');
@@ -214,6 +229,21 @@ const tests = {
 		press('Escape');
 		same(dialog(), null, 'after Escape');
 		same(await fetch(href).then(() => 'there', () => 'gone'), 'gone', 'the copy, after Escape');
+	},
+
+	async 'a link in a document opens a window, or nothing'() {
+		const addresses = ['https://elsewhere.example/', 'HTTP://elsewhere.example/', 'mailto:ibu@example.com', 'lain.docx', 'file:///C:/x', 'javascript:alert(1)'];
+		const { inside } = await openLetter(
+			...addresses.map(linkTo),
+			`<w:hyperlink w:anchor="bab-2" w:tgtFrame="_blank">${written('ke bab 2')}</w:hyperlink>`,
+			`<w:bookmarkStart w:id="0" w:name="bab-2"/>${written('bab 2')}`);
+		same([...inside.querySelectorAll('p')].map((p) => p.textContent), [...addresses, 'ke bab 2', 'bab 2'], 'the text');
+		same([...inside.querySelectorAll('a[href]')].map((link) => [link.getAttribute('href'), link.target]), [
+			['https://elsewhere.example/', '_blank'], ['HTTP://elsewhere.example/', '_blank'],
+			['mailto:ibu@example.com', '_blank'], ['about:srcdoc#bab-2', '_self'],
+		], 'the links');
+		same(!!inside.getElementById('bab-2'), true, 'the place in the document');
+		press('Escape');
 	},
 
 	async 'a document has the keyboard, and still closes with Escape'() {

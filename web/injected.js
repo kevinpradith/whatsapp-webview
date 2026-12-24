@@ -633,16 +633,33 @@
 		anchorClick.call(anchor);
 	}
 
-	// A received document is untrusted input. It is rendered inside an empty
-	// sandbox, so nothing it carries can run as script in the WhatsApp Web
-	// origin, and no sanitiser has to be kept correct.
+	// A received document is untrusted input. It is rendered inside a sandbox
+	// that lets a link open a window and nothing else, so nothing it carries can
+	// run as script in the WhatsApp Web origin, and no sanitiser has to be kept
+	// correct.
 	function documentFrame(css, html) {
+		var page = new DOMParser().parseFromString(html, 'text/html');
+		page.querySelectorAll('a[href]').forEach(function (link) {
+			var href = link.getAttribute('href');
+			// The host opens a window of another site in the default browser. In the
+			// frame the policy of WhatsApp Web refuses it, a mail address too, and an
+			// error would take the place of the document.
+			link.target = '_blank';
+			if (href[0] === '#') {
+				// The base address of the frame is that of WhatsApp Web, so a place in
+				// the document needs the address of the document in front.
+				link.href = 'about:srcdoc' + href;
+				link.target = '_self';
+			} else if (!/^(https?|mailto):/i.test(href)) {
+				link.removeAttribute('href');
+			}
+		});
 		var frame = style(document.createElement('iframe'), {
 			width: '100%', flex: '1 1 auto', minHeight: '0', border: '0',
 			borderRadius: '6px', background: '#ffffff',
 		});
-		frame.setAttribute('sandbox', '');
-		frame.srcdoc = '<!doctype html><meta charset="utf-8"><style>' + css + '</style><body tabindex="0">' + html;
+		frame.setAttribute('sandbox', 'allow-popups allow-popups-to-escape-sandbox');
+		frame.srcdoc = '<!doctype html><meta charset="utf-8"><style>' + css + '</style><body tabindex="0">' + page.body.innerHTML;
 		return frame;
 	}
 
