@@ -329,6 +329,15 @@ func main() {
 		return true
 	})
 
+	// Somebody who clicked in a document has the keyboard in there, where no script
+	// runs. The page knows whether this is the case.
+	trayChromium.AcceleratorKeyCallback = func(key uint) bool {
+		if key == windows.VK_ESCAPE {
+			w.Eval("window.__waEscape && window.__waEscape()")
+		}
+		return false
+	}
+
 	restorePlacement(hwnd, !inTray)
 	if inTray {
 		hideToTray(hwnd)
