@@ -47,8 +47,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A script can no longer lead the window to another site.
 - `WebView2Loader.dll` is taken from `System32` only. A file of that name next to
   the program or in the current folder ran inside the app.
-- mammoth.js 1.13.1, which reads Word documents. With 1.8.0 a crafted document
-  could freeze the page or tamper with its scripts.
+- mammoth.js 1.13.1, which reads Word documents, with current versions of the
+  libraries it builds on. A crafted document could freeze the page or tamper with
+  its scripts.
 - Go 1.26.12. The releases since 1.26.4 fix flaws in parts that the app uses.
 - Links are escaped before Windows opens them, so that none can add an argument to
   the command that starts the browser.

@@ -103,15 +103,16 @@ For a new version of `go-webview2` itself, carry the
 
 ### Document libraries
 
-Change the version in `web/package.json` and copy the files:
+Change the version in `web/package.json` and build the files. `npm update` in place
+of `npm install` also takes new versions of what the libraries build on:
 
 ```bash
 cd web
 npm install --ignore-scripts
-cp node_modules/mammoth/mammoth.browser.min.js node_modules/xlsx/dist/xlsx.full.min.js vendor/
+npm run build
 ```
 
-CI fails when one of them is not the file that its author published.
+CI fails when `web/vendor/` is not what these versions make.
 
 ## Icons and version
 
