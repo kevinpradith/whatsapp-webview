@@ -27,11 +27,12 @@ var (
 )
 
 const (
-	wmClose       = 0x0010
 	wmSize        = 0x0005
+	wmClose       = 0x0010
+	wmEndSession  = 0x0016
 	wmLButtonUp   = 0x0202
 	wmRButtonUp   = 0x0205
-	wmTrayIcon    = 0x0400 + 1 // WM_APP + 1
+	wmTrayIcon    = 0x0400 + 1 // WM_USER + 1
 	sizeRestored  = 0
 	sizeMinimized = 1
 	sizeMaximized = 2
@@ -193,6 +194,11 @@ func trayWndProc(hwnd, msg, wp, lp uintptr) uintptr {
 	case wmClose:
 		hideToTray(hwnd)
 		return 0
+	case wmEndSession:
+		// Windows ends the program after this message, without closing the window.
+		if wp != 0 {
+			savePlacement(hwnd)
+		}
 	case wmSize:
 		// A minimize stays a minimize: the taskbar button has to remain, so
 		// only the memory target follows the window state. Hiding is what the
