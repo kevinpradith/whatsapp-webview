@@ -16,9 +16,15 @@ var (
 	procGetWindowPlacement = user32.NewProc("GetWindowPlacement")
 	procSetWindowPlacement = user32.NewProc("SetWindowPlacement")
 	procIsWindowVisible    = user32.NewProc("IsWindowVisible")
+	procIsIconic           = user32.NewProc("IsIconic")
+	procSetFgWindow        = user32.NewProc("SetForegroundWindow")
+	procAllowSetFgWindow   = user32.NewProc("AllowSetForegroundWindow")
+	procPostMessage        = user32.NewProc("PostMessageW")
 )
 
 const (
+	asfwAny = ^uintptr(0)
+
 	swShowNormal    = 1
 	swShowMinimized = 2
 	swShowMaximized = 3
@@ -87,11 +93,31 @@ func restorePlacement(hwnd uintptr, show bool) {
 		wp.ShowCmd = swShowNormal
 	}
 	if !show {
+		openMaximized = wp.ShowCmd == swShowMaximized
 		wp.ShowCmd = swHide
 	}
 	// Windows moves a placement that would land entirely off screen, which
 	// covers a monitor that has since been unplugged.
 	procSetWindowPlacement.Call(hwnd, uintptr(unsafe.Pointer(&wp)))
+}
+
+// openMaximized is set when the window was left maximized and starts hidden: a hidden
+// window cannot be maximized, so that waits until it is shown.
+var openMaximized bool
+
+// bringForward makes the window the active one, whether it was hidden in the tray,
+// minimized or behind another. Only a minimized window is restored: the same call
+// would make a maximized one small.
+func bringForward(hwnd uintptr) {
+	how := swShow
+	if minimized, _, _ := procIsIconic.Call(hwnd); minimized != 0 {
+		how = swRestore
+	} else if openMaximized {
+		how = swShowMaximized
+	}
+	openMaximized = false
+	procShowNormal.Call(hwnd, uintptr(how))
+	procSetFgWindow.Call(hwnd)
 }
 
 // ------------------------------------------------------------------ autostart

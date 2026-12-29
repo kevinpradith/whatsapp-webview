@@ -18,15 +18,18 @@ import (
 // one, as it does in CI.
 
 var (
-	procGetWindowRect  = user32.NewProc("GetWindowRect")
-	procFindWindowEx   = user32.NewProc("FindWindowExW")
-	procGetDlgItemText = user32.NewProc("GetDlgItemTextW")
-	procPostMessage    = user32.NewProc("PostMessageW")
+	procGetWindowRect   = user32.NewProc("GetWindowRect")
+	procFindWindowEx    = user32.NewProc("FindWindowExW")
+	procGetDlgItemText  = user32.NewProc("GetDlgItemTextW")
+	procShowWindowAsync = user32.NewProc("ShowWindowAsync")
+	procIsZoomed        = user32.NewProc("IsZoomed")
 )
 
 const (
 	testProfile = "test"
 	testTitle   = "WhatsApp Desktop (" + testProfile + ")"
+
+	swMinimize = 6
 )
 
 // run starts the program with an empty profile folder of its own.
@@ -128,16 +131,41 @@ func TestStartInTrayShowsNoWindow(t *testing.T) {
 		hidden()
 	}
 
+	// The first start on a machine can still be busy by now. It answers when it
+	// is done.
 	run(t, folder)
-	within(t, 10*time.Second, "a window after the program is started again", func() bool {
+	within(t, time.Minute, "a window after the program is started again", func() bool {
 		return len(visible(cmd)) == 1
 	})
 }
 
-func TestWindowOpensWhereItWasLeft(t *testing.T) {
+// At sign in the program needs a while. Somebody who starts it in the meantime
+// wants to see it, also when it has no window yet.
+func TestSecondStartWhileStarting(t *testing.T) {
 	folder := profileFolder(t)
-	left := rect{60, 40, 860, 640}
-	placement := windowPlacement{ShowCmd: swShowNormal, NormalPosition: left}
+	cmd := run(t, folder, trayFlag)
+	within(t, time.Minute, "a first copy", func() bool {
+		mutex, err := windows.OpenMutex(windows.SYNCHRONIZE, false, windows.StringToUTF16Ptr(mutexName+"-"+testProfile))
+		if err != nil {
+			return false
+		}
+		_ = windows.CloseHandle(mutex)
+		return true
+	})
+	run(t, folder)
+	within(t, time.Minute, "a page in the window", hasPage)
+	time.Sleep(3 * time.Second)
+	if at := visible(cmd); len(at) != 1 {
+		t.Errorf("visible: %v", at)
+	}
+}
+
+var left = rect{60, 40, 860, 640}
+
+// leave writes down where an earlier run left its window.
+func leave(t *testing.T, folder string, showCmd uint32) {
+	t.Helper()
+	placement := windowPlacement{ShowCmd: showCmd, NormalPosition: left}
 	placement.Length = uint32(unsafe.Sizeof(placement))
 	file := placementPath(filepath.Join(folder, "WhatsAppDesktopLight", "Profiles", testProfile, "UserData"))
 	if err := os.MkdirAll(filepath.Dir(file), 0755); err != nil {
@@ -146,7 +174,11 @@ func TestWindowOpensWhereItWasLeft(t *testing.T) {
 	if err := os.WriteFile(file, unsafe.Slice((*byte)(unsafe.Pointer(&placement)), unsafe.Sizeof(placement)), 0644); err != nil {
 		t.Fatal(err)
 	}
+}
 
+func TestWindowOpensWhereItWasLeft(t *testing.T) {
+	folder := profileFolder(t)
+	leave(t, folder, swShowNormal)
 	cmd := run(t, folder)
 	within(t, time.Minute, "a window", func() bool { return len(visible(cmd)) != 0 })
 	if !hasPage() {
@@ -155,6 +187,48 @@ func TestWindowOpensWhereItWasLeft(t *testing.T) {
 	for end := time.Now().Add(3 * time.Second); time.Now().Before(end); time.Sleep(time.Millisecond) {
 		if at := visible(cmd); len(at) != 1 || at[0] != left {
 			t.Fatalf("the window is at %v, not at %v", at, left)
+		}
+	}
+}
+
+// Every way to bring the window back leaves it as large as it was.
+func TestWindowStaysMaximized(t *testing.T) {
+	folder := profileFolder(t)
+	leave(t, folder, swShowMaximized)
+	cmd := run(t, folder, trayFlag)
+	within(t, time.Minute, "a page in the window", hasPage)
+	hwnd := find("webview")
+
+	shown := func() bool {
+		minimized, _, _ := procIsIconic.Call(hwnd)
+		return minimized == 0 && len(visible(cmd)) == 1
+	}
+	stay := func() {}
+	closeIt := func() { procPostMessage.Call(hwnd, wmClose, 0, 0) }
+	minimize := func() { procShowWindowAsync.Call(hwnd, swMinimize) }
+	clickTrayIcon := func() { procPostMessage.Call(hwnd, wmTrayIcon, trayIconID, wmLButtonUp) }
+	startAgain := func() { run(t, folder) }
+
+	for _, way := range []struct {
+		name       string
+		away, back func()
+	}{
+		{"started in the tray, then the tray icon", stay, clickTrayIcon},
+		{"closed, then the tray icon", closeIt, clickTrayIcon},
+		{"closed, then started again", closeIt, startAgain},
+		{"minimized, then the tray icon", minimize, clickTrayIcon},
+		{"minimized, then started again", minimize, startAgain},
+		{"still open, then the tray icon", stay, clickTrayIcon},
+	} {
+		way.away()
+		time.Sleep(time.Second)
+		way.back()
+		within(t, 10*time.Second, way.name, shown)
+		time.Sleep(time.Second)
+		if maximized, _, _ := procIsZoomed.Call(hwnd); maximized == 0 {
+			t.Errorf("%s: the window is not maximized", way.name)
+			procShowWindowAsync.Call(hwnd, swShowMaximized)
+			time.Sleep(time.Second)
 		}
 	}
 }
