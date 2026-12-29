@@ -1,8 +1,14 @@
 {
   "private": true,
   "description": "Where the files in vendor/ come from. Nothing here is installed to build or run the app.",
+  "scripts": {
+    "build": "node build.mjs"
+  },
   "dependencies": {
     "mammoth": "1.13.1",
     "xlsx": "https://cdn.sheetjs.com/xlsx-0.20.3/xlsx-0.20.3.tgz"
+  },
+  "devDependencies": {
+    "esbuild": "0.28.2"
   }
 }

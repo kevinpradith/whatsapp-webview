@@ -130,11 +130,18 @@ nothing else. That does not depend on a list of things to remove from the docume
 - What is pressed in the frame stays there. `Esc` reaches the program all the same,
   which tells the page to close the document.
 
-Both libraries look for a module loader before they put themselves into the window,
-and WhatsApp Web has one. SheetJS then leaves an empty `window.XLSX` behind.
-`documentLibrary` in `assets.go` hides the loader from them.
-`scripts/check_document_library.js` checks that both can still be found there, and
-opens two Word documents that were made to harm the page.
+`web/build.mjs` makes the two files in `web/vendor/`. SheetJS is the file that its
+author publishes. The one of mammoth.js holds old versions of the libraries it
+builds on, above all of its XML parser: one crafted document of 121 KB froze the
+window for 25 seconds. So mammoth.js is put together here, with the versions in
+`web/package-lock.json`, where GitHub sees them and warns of new flaws.
+
+SheetJS looks for a module loader before it puts itself into the window, and
+WhatsApp Web has one. It would leave an empty `window.XLSX` behind, so
+`documentLibrary` in `assets.go` hides the loader from it.
+`scripts/check_document_library.js` checks that both libraries can be found in the
+window and leave nothing else there, and opens Word documents that were made to harm
+the page.
 
 ## Stickers with sound
 
