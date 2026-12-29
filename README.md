@@ -164,4 +164,5 @@ It began as a fork of
 
 None has been declared, neither here nor in the original, so
 [all rights stay with the authors](https://docs.github.com/en/repositories/managing-your-repositorys-settings-and-features/customizing-your-repository/licensing-a-repository).
-The libraries in `vendor/` and `web/vendor/` have licenses of their own.
+The libraries in `vendor/` and `web/vendor/` have licenses of their own, which are
+there next to them. `THIRD_PARTY_NOTICES.txt` in a release has them all.

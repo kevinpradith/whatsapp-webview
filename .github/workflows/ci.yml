@@ -50,10 +50,16 @@ jobs:
       - name: Build
         run: go build -trimpath -ldflags="-H windowsgui -s -w" -o WhatsApp.exe .
 
+      - name: Licenses of what is inside
+        run: sh scripts/notices.sh > THIRD_PARTY_NOTICES.txt
+
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: WhatsApp.exe
-          path: WhatsApp.exe
+          path: |
+            WhatsApp.exe
+            THIRD_PARTY_NOTICES.txt
+          if-no-files-found: error
 
   # The code talks to Windows, so its tests only run there.
   test:
@@ -105,6 +111,7 @@ jobs:
            D vendor/github.com/jchv/go-webview2/pkg/edge/links.go
            M vendor/github.com/jchv/go-webview2/webview.go
            M vendor/github.com/jchv/go-webview2/webviewloader/module.go
+           D vendor/github.com/jchv/go-webview2/webviewloader/sdk/LICENSE.txt
           EOF
 
       # The same for the two libraries the page gets. The checksums of the
