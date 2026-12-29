@@ -41,10 +41,6 @@ Files:
 
 A second account gets a window, a tray icon and a sign-in of its own.
 
-The second account, reading without a receipt, writing to a number and the green dot
-are newer than v1.4.0 and come with the next release. Until then,
-[build the app yourself](CONTRIBUTING.md#getting-set-up) to have them.
-
 ## Install
 
 You need 64-bit Windows 10 (version 1809 or newer) or Windows 11, and WhatsApp on

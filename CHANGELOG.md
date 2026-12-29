@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.5.0] - 2026-12-29
+
 ### Added
 
 - Unread messages can be read without opening the chat, so that no read receipt
@@ -137,7 +139,8 @@ The first version of this fork.
 
 The first version, by [Adytm404](https://github.com/Adytm404/whatsapp-web.view).
 
-[Unreleased]: https://github.com/kevinpradith/whatsapp-webview/compare/v1.4.0...HEAD
+[Unreleased]: https://github.com/kevinpradith/whatsapp-webview/compare/v1.5.0...HEAD
+[1.5.0]: https://github.com/kevinpradith/whatsapp-webview/compare/v1.4.0...v1.5.0
 [1.4.0]: https://github.com/kevinpradith/whatsapp-webview/compare/v1.3.0...v1.4.0
 [1.3.0]: https://github.com/kevinpradith/whatsapp-webview/compare/v1.2.0...v1.3.0
 [1.2.0]: https://github.com/kevinpradith/whatsapp-webview/compare/v1.1.1...v1.2.0
