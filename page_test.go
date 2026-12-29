@@ -52,21 +52,8 @@ func TestPageScript(t *testing.T) {
 		}
 		report <- results
 	})
-	folder, err := os.MkdirTemp("", "page-test")
-	if err != nil {
-		t.Fatal(err)
-	}
-	// Edge holds on to files in it for a moment after it is gone.
-	t.Cleanup(func() { _ = os.RemoveAll(folder) })
-	cmd := exec.Command(browser, "--headless=new", "--no-first-run", "--disable-gpu", "--user-data-dir="+folder,
-		"--ignore-certificate-errors", "--host-resolver-rules="+standIn(t, []string{"web.whatsapp.com"}, pages), appURL)
-	if err := cmd.Start(); err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() {
-		_ = cmd.Process.Kill()
-		_ = cmd.Wait()
-	})
+	start(t, exec.Command(browser, "--headless=new", "--no-first-run", "--disable-gpu", "--user-data-dir="+browserFolder(t),
+		"--ignore-certificate-errors", "--host-resolver-rules="+standIn(t, []string{"web.whatsapp.com"}, pages), appURL))
 
 	select {
 	case results := <-report:

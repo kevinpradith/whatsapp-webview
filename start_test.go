@@ -47,6 +47,13 @@ func run(t *testing.T, folder string, args ...string) *exec.Cmd {
 	t.Helper()
 	cmd := exec.Command(os.Getenv("WHATSAPP_EXE"), append(args, profileFlag+"="+testProfile)...)
 	cmd.Env = append(os.Environ(), "APPDATA="+folder)
+	start(t, cmd)
+	return cmd
+}
+
+// start starts a program that ends with the test.
+func start(t *testing.T, cmd *exec.Cmd) {
+	t.Helper()
 	if err := cmd.Start(); err != nil {
 		t.Fatal(err)
 	}
@@ -54,16 +61,22 @@ func run(t *testing.T, folder string, args ...string) *exec.Cmd {
 		_ = cmd.Process.Kill()
 		_ = cmd.Wait()
 	})
-	return cmd
 }
 
-// profileFolder is where a run keeps its data. WebView2 holds on to files in it
-// for a moment after the program is gone, so nothing insists on removing it.
+// profileFolder is where a run keeps its data.
 func profileFolder(t *testing.T) string {
 	t.Helper()
 	if os.Getenv("WHATSAPP_EXE") == "" {
 		t.Skip("WHATSAPP_EXE does not name a build")
 	}
+	return browserFolder(t)
+}
+
+// browserFolder is an empty folder for the data of Edge or WebView2. Both hold on
+// to files in it for a moment after they are gone, so nothing insists on removing
+// it.
+func browserFolder(t *testing.T) string {
+	t.Helper()
 	folder, err := os.MkdirTemp("", "whatsapp-test")
 	if err != nil {
 		t.Fatal(err)
