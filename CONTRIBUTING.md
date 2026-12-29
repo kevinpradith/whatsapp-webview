@@ -58,6 +58,7 @@ obvious way did not work.
 ```powershell
 go fmt .
 go vet .
+go run honnef.co/go/tools/cmd/staticcheck@v0.8.2 .
 node scripts/check_document_library.js
 $env:WHATSAPP_EXE = "$PWD\WhatsApp.exe"
 go test .
@@ -68,7 +69,9 @@ move the mouse, click, press keys, and open pages in your default browser, so le
 the computer alone for about a minute. Without it, only the tests run that need no
 window. The page script is tested in Edge, on a page that stands in for WhatsApp Web.
 
-On Linux only the first three lines work, the second one as `GOOS=windows go vet .`.
+On Linux only the first four lines work, the second one as `GOOS=windows go vet .`.
+[Staticcheck](https://staticcheck.dev) has to read the code for Windows there as well:
+its step in [ci.yml](.github/workflows/ci.yml) shows how.
 CI runs everything on every pull request.
 
 - A fix comes with a test that fails without it.

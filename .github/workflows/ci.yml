@@ -43,6 +43,12 @@ jobs:
       - name: Vet
         run: go vet ./...
 
+      # It is built for the machine it runs on, and reads the code for Windows.
+      - name: Staticcheck
+        run: |
+          GOOS= GOARCH= go install honnef.co/go/tools/cmd/staticcheck@v0.8.2
+          "$(go env GOPATH)/bin/staticcheck" ./...
+
       - name: Document libraries
         timeout-minutes: 1
         run: node scripts/check_document_library.js
