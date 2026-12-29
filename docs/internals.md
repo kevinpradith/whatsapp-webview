@@ -257,6 +257,9 @@ published:
   current folder. Any file of that name among the downloads would run inside the app.
   Where Windows has none, the copy inside the program is used, as in the original.
 
+`webviewloader/sdk/LICENSE.txt` is the license of `WebView2Loader.dll`. The library
+comes with it, but `go mod vendor` leaves it out.
+
 CI compares `vendor/` with what `go.sum` says and fails when any other file differs.
 [CONTRIBUTING.md](../CONTRIBUTING.md#new-versions-of-libraries) says how to keep the
 patches.

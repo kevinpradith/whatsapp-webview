@@ -16,7 +16,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A second account, with a window, a tray icon and a sign-in of its own.
 - A green dot for contacts that are online.
 - Releases carry a proof that they were built from this repository, by its release
-  workflow.
+  workflow, and the licenses of the libraries inside.
 
 ### Changed
 
