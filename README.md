@@ -10,7 +10,7 @@ Forked from [Adytm404/whatsapp-web.view](https://github.com/Adytm404/whatsapp-we
 - System tray: closing the window hides it to the tray, the app keeps running and keeps receiving messages. Minimizing behaves normally and keeps the taskbar button.
 - Windows notifications for incoming messages, raised through the tray icon, so no helper process starts per message. Clicking one opens the chat it is about. Silent while Windows is in do not disturb.
 - Unread count: a number on the taskbar button and a red dot on the tray icon, with the count in the tray tooltip.
-- Links to other sites open in the default browser instead of a bare popup window. WhatsApp links such as group invites stay in the app.
+- Links to other sites open in the default browser instead of a bare popup window, also those in the player of another site. WhatsApp links such as group invites stay in the app.
 - Start with Windows, optional, from the tray menu: the app starts hidden in the tray at sign in.
 - The window comes back at the size, position and maximized state it was left in.
 - Stickers with sound: an attach menu entry turns a video into an animated sticker that plays its sound, in one step, or puts an audio clip on the next sticker sent in that chat. WhatsApp Web plays these stickers but offers no way to make them.
@@ -123,8 +123,8 @@ Start with Windows writes one value, `WhatsAppDesktopLight`, under `HKCU\Softwar
 | `profile.go` | The second account: its name, and what is kept apart by it |
 | `assets.go` | Embeds the injected script and the two document libraries |
 | `main_test.go`, `profile_test.go` | Tests and fuzz targets for what a page or a command line passes in, run on Windows with `go test ./...` |
-| `start_test.go` | Starts the program and watches which windows appear, when `WHATSAPP_EXE` names a build |
-| `web/injected.js` | Page script: notifications, unread count, links, swipe to reply, document overlay |
+| `start_test.go` | Starts the program, watches which windows appear and clicks links, when `WHATSAPP_EXE` names a build |
+| `web/injected.js` | Page script: notifications, unread count, swipe to reply, document overlay |
 | `web/vendor/` | Third-party browser libraries, unmodified, listed below |
 | `web/package.json`, `web/package-lock.json` | Which packages the files in `web/vendor/` come from |
 | `icon.ico` | Application icon, embedded as a Windows resource |
@@ -134,22 +134,23 @@ Start with Windows writes one value, `WhatsAppDesktopLight`, under `HKCU\Softwar
 | `icon.png` | Source artwork for the icon |
 | `scripts/gen_icon.py` | Regenerates both multi-size icons from `icon.png` (needs Pillow) |
 | `scripts/check_document_library.js` | Checks that the document libraries still publish their entry point on `window`, and opens documents made to harm the page |
-| `vendor/` | Vendored dependencies, including four local patches described below |
+| `vendor/` | Vendored dependencies, including five local patches described below |
 
 ## Local vendor patches
 
-Four files under `vendor/github.com/jchv/go-webview2` differ from upstream:
+Five files under `vendor/github.com/jchv/go-webview2` differ from upstream:
 
 - `pkg/edge/ICoreWebView2_19.go` is new. Upstream wraps the WebView2 runtime only up to `ICoreWebView2_3`, and this binds `MemoryUsageTargetLevel`, the documented way to make WebView2 drop caches without pausing script timers the way `TrySuspend` does. The vtable slot order is taken from `WebView2.h` in the `Microsoft.Web.WebView2` package and is guarded by a compile-time assertion on the vtable size.
+- `pkg/edge/links.go` is new. It asks the host about every address a page wants to go to, which upstream does not, and which a script in the page cannot do for the frames of other sites. The answer is `externalAddress` in `main.go`.
 - `webview.go` exposes the embedded Chromium instance so the host can reach that interface, and can create the window hidden. The latter is a part of [jchv/go-webview2#85](https://github.com/jchv/go-webview2/pull/85) by Erik Bugge, which upstream has not merged: the window used to be empty until WebView2 was ready, and starting in the tray showed it as well.
-- `pkg/edge/chromium.go` asks the host which page may have the camera, the microphone and the like; the answer is `permission` in `main.go`. Upstream gives them to every page alike, and passes a value where the runtime needs a pointer to write down what a page asks for, so not even that works. The file also reports a runtime that does not start, where upstream crashes. That is [jchv/go-webview2#87](https://github.com/jchv/go-webview2/pull/87) by Peter Plamondon, which upstream has not merged.
+- `pkg/edge/chromium.go` asks the host which page may have the camera, the microphone and the like, and which one may call the host at all; the answers are `permission` and `isWhatsAppWeb` in `main.go`. Upstream serves every page alike, and passes a value where the runtime needs a pointer to write down what a page asks for, so not even that works. The file also reports a runtime that does not start, where upstream crashes. That is [jchv/go-webview2#87](https://github.com/jchv/go-webview2/pull/87) by Peter Plamondon, which upstream has not merged.
 - `webviewloader/module.go` looks for an installed `WebView2Loader.dll` in `System32` only. Upstream also looks next to the program and in the current folder, so a file of that name in the downloads folder would run inside the app. Without an installed one the copy inside the program is used, as before.
 
-Running `go mod vendor` undoes all four, and the build notices all but the last. CI compares `vendor/` with what `go.sum` pins and fails when anything but these four files differs. Restore them from Git if that happens.
+Running `go mod vendor` undoes all five, and the build notices all but the last. CI compares `vendor/` with what `go.sum` pins and fails when anything but these five files differs. Restore them from Git if that happens.
 
 ## Injected page script
 
-`web/injected.js` is evaluated by the host on every document, before the page scripts run. Host evaluated scripts are not subject to the Content Security Policy of WhatsApp Web, which is what makes it possible to load a document library at all.
+`web/injected.js` is evaluated by the host on every document, before the page scripts run, and stops at once in all but WhatsApp Web itself. Host evaluated scripts are not subject to the Content Security Policy of WhatsApp Web, which is what makes it possible to load a document library at all.
 
 Notifications are handled here too. The page script replaces `window.Notification` and hands each one to the host, which shows it as a tray balloon; Windows 10 and 11 render that as an ordinary notification under the name in the executable's `FileDescription`. A click on it reaches the window procedure as `NIN_BALLOONUSERCLICK`, and the host fires `click` on the latest notification object, which is where WhatsApp Web opens the chat. Earlier releases went through `go-toast`, which wrote a PowerShell script to the temp folder and started PowerShell for every message.
 

@@ -7,16 +7,15 @@
 //   4. the page keeps quiet while Windows is in do not disturb
 //   5. notifications go to the host, and a click on one opens its chat
 //   6. the unread count reaches the taskbar button and the tray icon
-//   7. links to other sites open in the default browser
-//   8. media cache entries WhatsApp Web stored empty are thrown away, which
+//   7. media cache entries WhatsApp Web stored empty are thrown away, which
 //      fixes "Couldn't play sticker sound"
-//   9. the attach menu can put a sound on the next sticker sent, or turn a
+//   8. the attach menu can put a sound on the next sticker sent, or turn a
 //      video into an animated sticker with its sound
-//  10. the chat menu can show a chat's unread messages without opening it,
+//   9. the chat menu can show a chat's unread messages without opening it,
 //      so the sender gets no read receipt
-//  11. a phone number can be opened as a chat without saving the contact,
+//  10. a phone number can be opened as a chat without saving the contact,
 //      from Ctrl+Shift+O or the tray menu
-//  12. the chat list marks contacts that are online right now
+//  11. the chat list marks contacts that are online right now
 //
 // Almost everything here talks to the page through its own DOM, so WhatsApp
 // Web redesigns can break it; sound stickers, peeking, chat to number and
@@ -24,6 +23,12 @@
 // Every entry point fails silently and leaves the normal behaviour intact.
 (function () {
 	'use strict';
+
+	// The host puts this into every document, so also into the frames of other
+	// sites that WhatsApp Web shows, such as a YouTube player, and into the page
+	// on which a network asks for a sign-in. Those are left as they are, and the
+	// host does not answer them.
+	if (window !== window.top || location.origin !== 'https://web.whatsapp.com') return;
 
 	var SHEET_EXT = /\.(xlsx|xlsm|xltx|xls|csv)$/i;
 	var WORD_EXT = /\.docx$/i;
@@ -126,44 +131,6 @@
 	} else {
 		watchTitle();
 	}
-
-	// -------------------------------------------------------- external links
-
-	// Left alone, a link to another site opens a bare WebView2 popup, or
-	// navigates the app away from WhatsApp. The host validates the URL again.
-	function externalUrl(href) {
-		var link;
-		try { link = new URL(href, location.href); } catch (err) { return null; }
-		if (link.protocol === 'mailto:') return link.href;
-		if (link.protocol !== 'http:' && link.protocol !== 'https:') return null;
-		// Group invites, wa.me and other WhatsApp links open inside the app.
-		if (/(^|\.)whatsapp\.(com|net)$|^wa\.me$/i.test(link.hostname)) return null;
-		return link.href;
-	}
-
-	function openLinkOutside(e) {
-		if (e.type === 'auxclick' && e.button !== 1) return;
-		var anchor = e.target.closest && e.target.closest('a[href]');
-		if (!anchor || anchor.hasAttribute('download') || !window.waOpenExternal) return;
-		var url = externalUrl(anchor.href);
-		if (!url) return;
-		e.preventDefault();
-		e.stopPropagation();
-		window.waOpenExternal(url);
-	}
-
-	document.addEventListener('click', openLinkOutside, true);
-	document.addEventListener('auxclick', openLinkOutside, true);
-
-	var windowOpen = window.open;
-	window.open = function (url) {
-		var outside = url && window.waOpenExternal ? externalUrl(String(url)) : null;
-		if (outside) {
-			window.waOpenExternal(outside);
-			return null;
-		}
-		return windowOpen.apply(window, arguments);
-	};
 
 	// --------------------------------------------------------- quiet hours
 
