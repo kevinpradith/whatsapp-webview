@@ -191,6 +191,37 @@ func TestWindowOpensWhereItWasLeft(t *testing.T) {
 	}
 }
 
+func TestFirstPlace(t *testing.T) {
+	for _, screen := range []struct {
+		name     string
+		area     rect
+		dpi      int32
+		expected rect
+	}{
+		{"1080p at 100 %", rect{0, 0, 1920, 1040}, 96, rect{410, 145, 1510, 895}},
+		{"4K at 200 %", rect{0, 0, 3840, 2080}, 192, rect{820, 290, 3020, 1790}},
+		{"a laptop at 150 %", rect{0, 0, 1920, 1008}, 144, rect{135, 0, 1785, 1008}},
+		{"too small for it", rect{0, 0, 1024, 728}, 96, rect{0, 0, 1024, 728}},
+		{"the taskbar on the left", rect{60, 0, 1920, 1080}, 96, rect{440, 165, 1540, 915}},
+	} {
+		if at := firstPlace(screen.area, screen.dpi); at != screen.expected {
+			t.Errorf("%s: %v, not %v", screen.name, at, screen.expected)
+		}
+	}
+}
+
+func TestFirstWindowIsOnTheScreen(t *testing.T) {
+	cmd := run(t, profileFolder(t))
+	within(t, time.Minute, "a window", func() bool { return len(visible(cmd)) != 0 })
+	var area rect
+	procSystemParameters.Call(spiGetWorkArea, 0, uintptr(unsafe.Pointer(&area)), 0)
+	at := visible(cmd)[0]
+	t.Logf("%v in %v", at, area)
+	if at.Left < area.Left || at.Top < area.Top || at.Right > area.Right || at.Bottom > area.Bottom {
+		t.Errorf("the window is at %v and the screen ends at %v", at, area)
+	}
+}
+
 // Every way to bring the window back leaves it as large as it was.
 func TestWindowStaysMaximized(t *testing.T) {
 	folder := profileFolder(t)
