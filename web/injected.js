@@ -323,6 +323,72 @@
 		});
 	}
 
+	// ------------------------------------------------------------- dialogs
+
+	function style(el, props) {
+		Object.keys(props).forEach(function (key) { el.style[key] = props[key]; });
+		return el;
+	}
+
+	// The dialogs that are open, the newest first.
+	var dialogs = [];
+
+	// Puts a dialog over the whole window and returns what closes it. The element
+	// that the browser has for this keeps the keyboard inside and gives the focus
+	// back afterwards. A click beside the contents closes it, and so does Escape.
+	function openDialog(label, look, contents, closed) {
+		var box = style(document.createElement('dialog'), {
+			position: 'fixed', inset: '0', boxSizing: 'border-box', width: '100%', height: '100%',
+			maxWidth: 'none', maxHeight: 'none', margin: '0', border: '0', padding: '0', display: 'flex',
+			font: '14px system-ui, Segoe UI, sans-serif', color: '#e9edef',
+		});
+		style(box, look);
+		box.setAttribute('aria-label', label);
+		box.append.apply(box, contents);
+		var opened = { box: box, close: close };
+
+		function close() {
+			if (dialogs.indexOf(opened) === -1) return;
+			dialogs.splice(dialogs.indexOf(opened), 1);
+			box.close();
+			box.remove();
+			closed();
+		}
+
+		box.onclick = function (e) { if (e.target === box) close(); };
+		dialogs.unshift(opened);
+		document.body.appendChild(box);
+		box.showModal();
+		return close;
+	}
+
+	function closeButton() {
+		var button = style(document.createElement('button'), {
+			background: 'transparent', border: '0', color: '#e9edef', fontSize: '22px', lineHeight: '1',
+			cursor: 'pointer', padding: '2px 8px',
+		});
+		button.textContent = '×';
+		button.setAttribute('aria-label', 'Tutup');
+		return button;
+	}
+
+	// Escape closes what was opened last. It is caught on the window, ahead of
+	// WhatsApp: its own Escape handling closes the open chat.
+	window.addEventListener('keydown', function (e) {
+		if (e.key !== 'Escape') return;
+		if (imageMenu) closeImageMenu();
+		else if (dialogs.length) dialogs[0].close();
+		else return;
+		e.stopImmediatePropagation();
+		e.preventDefault();
+	}, true);
+
+	// A document that was clicked keeps the keys to itself, so the host says when
+	// Escape was pressed there.
+	window.__waEscape = function () {
+		if (dialogs.length && document.activeElement.tagName === 'IFRAME') dialogs[0].close();
+	};
+
 	// ----------------------------------------------------------- image copy
 
 	// The app runs without the right click menu of WebView2, which has an entry to
@@ -411,7 +477,8 @@
 			}));
 		}
 
-		document.body.appendChild(imageMenu);
+		// Nothing outside of an open dialog can be seen or clicked.
+		(dialogs.length ? dialogs[0].box : document.body).appendChild(imageMenu);
 
 		// Keep the menu inside the window when the click lands near an edge.
 		var rect = imageMenu.getBoundingClientRect();
@@ -556,60 +623,50 @@
 		return loading[name];
 	}
 
-	var overlay = null;
-
-	function style(el, props) {
-		Object.keys(props).forEach(function (key) { el.style[key] = props[key]; });
-		return el;
-	}
-
-	// The document being shown, and the copy of it this script owns.
-	var pending = null;
-
-	function closeOverlay() {
-		if (!overlay) return;
-		overlay.remove();
-		overlay = null;
-		if (pending && pending.url) URL.revokeObjectURL(pending.url);
-		pending = null;
-	}
-
 	// The click interception below swallows the normal download, so the
 	// overlay carries its own. It calls the original click, otherwise the
 	// anchor comes straight back through the override.
-	function saveDocument() {
-		if (!pending) return;
+	function saveDocument(shown) {
 		var anchor = document.createElement('a');
-		anchor.href = pending.url || pending.href;
-		anchor.download = pending.name;
+		anchor.href = shown.url || shown.href;
+		anchor.download = shown.name;
 		anchorClick.call(anchor);
 	}
 
-	// A received document is untrusted input. It is rendered inside an empty
-	// sandbox, so nothing it carries can run as script in the WhatsApp Web
-	// origin, and no sanitiser has to be kept correct.
+	// A received document is untrusted input. It is rendered inside a sandbox
+	// that lets a link open a window and nothing else, so nothing it carries can
+	// run as script in the WhatsApp Web origin, and no sanitiser has to be kept
+	// correct.
 	function documentFrame(css, html) {
+		var page = new DOMParser().parseFromString(html, 'text/html');
+		page.querySelectorAll('a[href]').forEach(function (link) {
+			var href = link.getAttribute('href');
+			// The host opens a window of another site in the default browser. In the
+			// frame the policy of WhatsApp Web refuses it, a mail address too, and an
+			// error would take the place of the document.
+			link.target = '_blank';
+			if (href[0] === '#') {
+				// The base address of the frame is that of WhatsApp Web, so a place in
+				// the document needs the address of the document in front.
+				link.href = 'about:srcdoc' + href;
+				link.target = '_self';
+			} else if (!/^(https?|mailto):/i.test(href)) {
+				link.removeAttribute('href');
+			}
+		});
 		var frame = style(document.createElement('iframe'), {
 			width: '100%', flex: '1 1 auto', minHeight: '0', border: '0',
 			borderRadius: '6px', background: '#ffffff',
 		});
-		frame.setAttribute('sandbox', '');
-		frame.srcdoc = '<!doctype html><meta charset="utf-8"><style>' + css + '</style>' + html;
+		frame.setAttribute('sandbox', 'allow-popups allow-popups-to-escape-sandbox');
+		frame.srcdoc = '<!doctype html><meta charset="utf-8"><style>' + css + '</style><body tabindex="0">' + page.body.innerHTML;
 		return frame;
 	}
 
-	function showOverlay(name) {
-		closeOverlay();
-		overlay = style(document.createElement('div'), {
-			position: 'fixed', inset: '0', zIndex: '2147483647',
-			background: 'rgba(11, 20, 26, 0.96)', display: 'flex',
-			flexDirection: 'column', font: '14px system-ui, Segoe UI, sans-serif',
-			color: '#e9edef',
-		});
-		overlay.setAttribute('role', 'dialog');
-		overlay.setAttribute('aria-modal', 'true');
-		overlay.setAttribute('aria-label', name);
-
+	// Shows an empty view for a document. `shown` is its name, its address and
+	// the copy of it that this script owns.
+	function showOverlay(shown) {
+		var name = shown.name;
 		var bar = style(document.createElement('div'), {
 			display: 'flex', alignItems: 'center', gap: '12px',
 			padding: '10px 16px', background: '#202c33', flex: '0 0 auto',
@@ -619,20 +676,14 @@
 			whiteSpace: 'nowrap', fontWeight: '500',
 		});
 		title.textContent = name;
-		var close = style(document.createElement('button'), {
-			background: 'transparent', border: '0', color: '#e9edef',
-			fontSize: '22px', lineHeight: '1', cursor: 'pointer', padding: '2px 8px',
-		});
-		close.textContent = '×';
-		close.setAttribute('aria-label', 'Tutup');
-		close.onclick = closeOverlay;
+		var close = closeButton();
 		var save = style(document.createElement('button'), {
 			background: '#00a884', border: '0', color: '#111b21', fontWeight: '500',
 			borderRadius: '14px', padding: '6px 14px', cursor: 'pointer',
 		});
 		save.textContent = 'Unduh';
 		save.setAttribute('aria-label', 'Unduh ' + name);
-		save.onclick = saveDocument;
+		save.onclick = function () { saveDocument(shown); };
 		bar.append(title, save, close);
 
 		var body = style(document.createElement('div'), {
@@ -641,19 +692,14 @@
 		});
 		body.textContent = 'Membuka ' + name + '...';
 
-		overlay.append(bar, body);
-		overlay.onclick = function (e) { if (e.target === overlay) closeOverlay(); };
-		document.body.appendChild(overlay);
+		close.onclick = openDialog(name, {
+			flexDirection: 'column', background: 'rgba(11, 20, 26, 0.96)',
+		}, [bar, body], function () {
+			shown.closed = true;
+			if (shown.url) URL.revokeObjectURL(shown.url);
+		});
 		return body;
 	}
-
-	document.addEventListener('keydown', function (e) {
-		if (e.key === 'Escape') closeImageMenu();
-		if (e.key === 'Escape' && overlay) {
-			e.stopPropagation();
-			closeOverlay();
-		}
-	}, true);
 
 	var FRAME_FONT = 'system-ui, "Segoe UI", sans-serif';
 	var SHEET_CSS = 'body{margin:0;padding:12px;color:#111b21;background:#fff;font:13px ' + FRAME_FONT + '}' +
@@ -705,15 +751,14 @@
 	}
 
 	function openDocument(href, name) {
-		var body = showOverlay(name);
-		var mine = { name: name, href: href, url: null };
-		pending = mine;
+		var shown = { name: name, href: href, url: null, closed: false };
+		var body = showOverlay(shown);
 		fetch(href)
 			.then(function (response) { return response.blob(); })
 			.then(function (blob) {
 				// WhatsApp Web revokes its own object URL once it believes the
 				// download is done, so the overlay saves a copy of its own.
-				if (mine === pending) mine.url = URL.createObjectURL(blob);
+				if (!shown.closed) shown.url = URL.createObjectURL(blob);
 				return blob.arrayBuffer();
 			})
 			.then(function (buffer) {
@@ -725,6 +770,12 @@
 				return loadLibrary('xlsx').then(function () {
 					renderSheets(body, buffer);
 				});
+			})
+			.then(function () {
+				// The keys scroll the document at once. Until it is there the frame holds
+				// an empty one, which would take the focus along when it goes.
+				var frame = body.querySelector('iframe');
+				if (frame) frame.onload = function () { frame.focus(); };
 			})
 			.catch(function (err) {
 				body.textContent = 'Tidak bisa menampilkan ' + name + ': ' + err.message;
@@ -1294,7 +1345,6 @@
 	var PEEK_MEDIA_AUTO = 16 * 1024 * 1024;
 	var PEEK_MEDIA = { image: 1, video: 1, gif: 1, ptt: 1, audio: 1, sticker: 1, document: 1, ptv: 1 };
 
-	var peekOverlay = null;
 	var peekUrls = [];
 
 	// The menu items are built once per chat cell, when the cell first renders,
@@ -1547,32 +1597,14 @@
 		return bubble;
 	}
 
-	function closePeek() {
-		if (!peekOverlay) return;
-		peekOverlay.remove();
-		peekOverlay = null;
-		peekUrls.forEach(function (url) { URL.revokeObjectURL(url); });
-		peekUrls = [];
-	}
-
 	function peekChat(chatId) {
 		var chat = null;
 		try { chat = waModule('WAWebChatCollection').ChatCollection.get(chatId); } catch (err) {}
 		if (!chat) return;
-		closePeek();
 		var name = chat.formattedTitle || chat.name || 'Chat';
 		var isGroup = !!(chat.id && chat.id.isGroup && chat.id.isGroup());
 		var unread = chat.unreadCount;
 
-		peekOverlay = style(document.createElement('div'), {
-			position: 'fixed', inset: '0', zIndex: '2147483647', background: 'rgba(11, 20, 26, 0.85)',
-			display: 'flex', alignItems: 'center', justifyContent: 'center',
-			font: '14px system-ui, Segoe UI, sans-serif', color: '#e9edef',
-		});
-		peekOverlay.setAttribute('role', 'dialog');
-		peekOverlay.setAttribute('aria-modal', 'true');
-		peekOverlay.setAttribute('aria-label', 'Intip ' + name);
-		peekOverlay.setAttribute('data-wa-peek', '');
 		var panel = style(document.createElement('div'), {
 			width: 'min(560px, 92vw)', height: 'min(720px, 88vh)', background: '#111b21', borderRadius: '10px',
 			display: 'flex', flexDirection: 'column', overflow: 'hidden', boxShadow: '0 8px 32px rgba(0, 0, 0, 0.6)',
@@ -1596,12 +1628,7 @@
 			closePeek();
 			try { waModule('WAWebCmd').Cmd.openChatBottom({ chat: chat }); } catch (err) {}
 		};
-		var close = style(document.createElement('button'), {
-			background: 'transparent', border: '0', color: '#e9edef', fontSize: '22px', lineHeight: '1', cursor: 'pointer', padding: '2px 8px',
-		});
-		close.textContent = '×';
-		close.setAttribute('aria-label', 'Tutup');
-		close.onclick = closePeek;
+		var close = closeButton();
 		bar.append(titles, open, close);
 
 		var list = style(document.createElement('div'), {
@@ -1609,33 +1636,29 @@
 			display: 'flex', flexDirection: 'column', gap: '8px',
 		});
 		list.textContent = 'Memuat pesan...';
+		// The keys scroll the messages at once.
+		list.tabIndex = 0;
+		list.autofocus = true;
 		panel.append(bar, list);
-		peekOverlay.appendChild(panel);
-		peekOverlay.onclick = function (e) { if (e.target === peekOverlay) closePeek(); };
-		document.body.appendChild(peekOverlay);
-		var shown = peekOverlay;
+		var closePeek = close.onclick = openDialog('Intip ' + name, {
+			alignItems: 'center', justifyContent: 'center', background: 'rgba(11, 20, 26, 0.85)',
+		}, [panel], function () {
+			peekUrls.forEach(function (url) { URL.revokeObjectURL(url); });
+			peekUrls = [];
+		});
 
 		unreadMessages(chat).then(function (msgs) {
-			if (peekOverlay !== shown) return;
+			if (!panel.isConnected) return;
 			list.textContent = '';
 			if (!msgs.length) list.appendChild(peekNote('Tidak ada pesan untuk ditampilkan.'));
 			msgs.forEach(function (msg) { list.appendChild(peekBubble(msg, isGroup)); });
 			list.scrollTop = list.scrollHeight;
 		}).catch(function (err) {
-			if (peekOverlay !== shown) return;
+			if (!panel.isConnected) return;
 			list.textContent = '';
 			list.appendChild(peekNote('Gagal memuat pesan: ' + (err && err.message ? err.message : err)));
 		});
 	}
-
-	// Caught on the window, ahead of WhatsApp: its own Escape handling closes
-	// the open chat.
-	window.addEventListener('keydown', function (e) {
-		if (e.key !== 'Escape' || !peekOverlay) return;
-		e.stopImmediatePropagation();
-		e.preventDefault();
-		closePeek();
-	}, true);
 
 	// --------------------------------------------------------- chat to number
 
@@ -1643,18 +1666,12 @@
 	// lookup WhatsApp's own search uses for unknown numbers: it asks the server
 	// whether the number has WhatsApp and creates the chat when it does.
 	// A number starting with 0 is read as Indonesian, as on a local phone.
-	var numberOverlay = null;
+	var askingNumber = false;
 
 	function normalizeNumber(text) {
 		var digits = String(text || '').replace(/[^\d]/g, '');
 		if (/^0/.test(digits)) digits = '62' + digits.replace(/^0+/, '');
 		return digits.length >= 8 && digits.length <= 15 ? digits : '';
-	}
-
-	function closeNumberDialog() {
-		if (!numberOverlay) return;
-		numberOverlay.remove();
-		numberOverlay = null;
 	}
 
 	function openNumberChat(digits) {
@@ -1671,15 +1688,8 @@
 	}
 
 	function showNumberDialog() {
-		if (numberOverlay) return;
-		numberOverlay = style(document.createElement('div'), {
-			position: 'fixed', inset: '0', zIndex: '2147483647', background: 'rgba(11, 20, 26, 0.7)',
-			display: 'flex', alignItems: 'flex-start', justifyContent: 'center', paddingTop: '18vh',
-			font: '14px system-ui, Segoe UI, sans-serif', color: '#e9edef',
-		});
-		numberOverlay.setAttribute('role', 'dialog');
-		numberOverlay.setAttribute('aria-modal', 'true');
-		numberOverlay.setAttribute('aria-label', 'Chat ke nomor');
+		if (askingNumber) return;
+		askingNumber = true;
 		var form = style(document.createElement('form'), {
 			width: 'min(380px, 90vw)', background: '#202c33', borderRadius: '10px', padding: '18px',
 			display: 'flex', flexDirection: 'column', gap: '10px', boxShadow: '0 8px 32px rgba(0, 0, 0, 0.6)',
@@ -1704,7 +1714,6 @@
 		});
 		cancel.type = 'button';
 		cancel.textContent = 'Batal';
-		cancel.onclick = closeNumberDialog;
 		var submit = style(document.createElement('button'), {
 			background: '#00a884', border: '0', color: '#111b21', borderRadius: '18px', padding: '8px 16px', cursor: 'pointer',
 			font: 'inherit', fontWeight: '500',
@@ -1730,22 +1739,14 @@
 				status.textContent = err && err.message ? err.message : String(err);
 			});
 		};
-		numberOverlay.appendChild(form);
-		numberOverlay.onclick = function (e) { if (e.target === numberOverlay) closeNumberDialog(); };
-		document.body.appendChild(numberOverlay);
-		input.focus();
+		var closeNumberDialog = cancel.onclick = openDialog('Chat ke nomor', {
+			alignItems: 'flex-start', justifyContent: 'center', paddingTop: '18vh', background: 'rgba(11, 20, 26, 0.7)',
+		}, [form], function () { askingNumber = false; });
 	}
 	window.__waChatToNumber = showNumberDialog;
 
-	// Ctrl+Shift+O is free in WhatsApp's own shortcut list. Escape is caught
-	// ahead of WhatsApp, whose own Escape handling closes the open chat.
+	// Ctrl+Shift+O is free in WhatsApp's own shortcut list.
 	window.addEventListener('keydown', function (e) {
-		if (numberOverlay && e.key === 'Escape') {
-			e.stopImmediatePropagation();
-			e.preventDefault();
-			closeNumberDialog();
-			return;
-		}
 		if (e.ctrlKey && e.shiftKey && !e.altKey && (e.key === 'O' || e.key === 'o')) {
 			e.stopImmediatePropagation();
 			e.preventDefault();

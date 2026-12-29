@@ -42,7 +42,9 @@ func TestPageScript(t *testing.T) {
 	send("/{$}", "text/html", `<!doctype html><meta charset="utf-8"><title>WhatsApp</title><script type="module" src="/injected_test.js"></script>`)
 	send("/injected_test.js", "text/javascript", string(tests))
 	send("/injected.js", "text/javascript", injectedScript)
-	send("/library/xlsx", "text/javascript", documentLibrary("xlsx"))
+	for _, library := range []string{"xlsx", "mammoth"} {
+		send("/library/"+library, "text/javascript", documentLibrary(library))
+	}
 	pages.HandleFunc("POST /report", func(_ http.ResponseWriter, r *http.Request) {
 		var results []result
 		if err := json.NewDecoder(r.Body).Decode(&results); err != nil {

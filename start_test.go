@@ -31,6 +31,8 @@ var (
 	procSetCursorPos    = user32.NewProc("SetCursorPos")
 	procMouseEvent      = user32.NewProc("mouse_event")
 	procKeybdEvent      = user32.NewProc("keybd_event")
+
+	procGetForegroundWindow = user32.NewProc("GetForegroundWindow")
 )
 
 const (
@@ -444,6 +446,9 @@ func TestOnlyWhatsAppWebIsServed(t *testing.T) {
 	}
 }
 
+// leftButton is the left button of a mouse.
+const leftButton = 0x02
+
 // click presses a mouse button in the middle of the window, whatever else is open,
 // and holds a key meanwhile if there is one.
 func click(t *testing.T, button, key uintptr) {
@@ -466,25 +471,29 @@ func click(t *testing.T, button, key uintptr) {
 	procMouseEvent.Call(button*up, 0, 0, 0, 0)
 }
 
-// Somebody clicks links in the window. The page stays, and what leads to another
-// site opens in the default browser.
-func TestLinksOpenInTheBrowser(t *testing.T) {
-	const page = `<!doctype html><title>WhatsApp</title><link rel="icon" href="data:,">
-		<style>a, iframe { position: fixed; inset: 0; width: 100%; height: 100%; border: 0 }</style><body>`
-	opened := make(chan string, 16)
-	opens := func(expected string) {
-		t.Helper()
-		select {
-		case got := <-opened:
-			if got != expected {
-				t.Errorf("%s, not %s", got, expected)
-			}
-		case <-time.After(time.Minute):
-			t.Fatalf("nothing opens, not %s", expected)
-		}
-	}
+// page is what every page in these tests begins with.
+const page = `<!doctype html><title>WhatsApp</title><link rel="icon" href="data:,">`
 
-	outside := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+// events is what happened, in the words of a test.
+type events chan string
+
+func (happened events) next(t *testing.T, expected string) {
+	t.Helper()
+	select {
+	case got := <-happened:
+		if got != expected {
+			t.Errorf("%s, not %s", got, expected)
+		}
+	case <-time.After(time.Minute):
+		t.Fatalf("nothing happens, not %s", expected)
+	}
+}
+
+// anotherSite returns the address of a site that tells which of its pages opens, and
+// whether in the browser or in the app.
+func anotherSite(t *testing.T, opened events) string {
+	t.Helper()
+	site := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/opened" {
 			what, _ := url.QueryUnescape(r.URL.RawQuery)
 			opened <- what
@@ -500,7 +509,16 @@ func TestLinksOpenInTheBrowser(t *testing.T) {
 		w.Header().Set("Content-Type", "text/html")
 		_, _ = io.WriteString(w, page+`<script>fetch('/opened?`+r.URL.Path+" in "+where+`')</script>`)
 	}))
-	t.Cleanup(outside.Close)
+	t.Cleanup(site.Close)
+	return site.URL
+}
+
+// Somebody clicks links in the window. The page stays, and what leads to another
+// site opens in the default browser.
+func TestLinksOpenInTheBrowser(t *testing.T) {
+	const filling = page + `<style>a, iframe { position: fixed; inset: 0; width: 100%; height: 100%; border: 0 }</style><body>`
+	opened := make(events, 16)
+	outside := anotherSite(t, opened)
 
 	next, ready, signedIn := make(chan string), make(chan bool), atomic.Bool{}
 	runWith(t, []string{"web.whatsapp.com", "chat.whatsapp.com", "elsewhere.example"}, func(w http.ResponseWriter, r *http.Request) {
@@ -512,7 +530,7 @@ func TestLinksOpenInTheBrowser(t *testing.T) {
 				http.Redirect(w, r, "https://elsewhere.example/sign-in", http.StatusFound)
 				return
 			}
-			_, _ = io.WriteString(w, page+`<script>(async () => {
+			_, _ = io.WriteString(w, filling+`<script>(async () => {
 				for (;;) {
 					document.body.innerHTML = await (await fetch('/next')).text();
 					const frame = document.querySelector('iframe');
@@ -538,7 +556,7 @@ func TestLinksOpenInTheBrowser(t *testing.T) {
 			_, _ = io.WriteString(w, page+`<form method="post"></form><script>document.forms[0].submit()</script>`)
 		case "elsewhere.example/frame", "web.whatsapp.com/frame":
 			html, _ := url.QueryUnescape(r.URL.RawQuery)
-			_, _ = io.WriteString(w, page+html)
+			_, _ = io.WriteString(w, filling+html)
 		default:
 			opened <- r.Host + r.URL.Path + " in the app"
 			_, _ = io.WriteString(w, page)
@@ -547,7 +565,7 @@ func TestLinksOpenInTheBrowser(t *testing.T) {
 	show := func(html string) {
 		t.Helper()
 		select {
-		case next <- strings.ReplaceAll(html, "OUTSIDE", outside.URL):
+		case next <- strings.ReplaceAll(html, "OUTSIDE", outside):
 			<-ready
 		case <-time.After(time.Minute):
 			t.Fatal("the window does not show the page")
@@ -555,7 +573,6 @@ func TestLinksOpenInTheBrowser(t *testing.T) {
 	}
 
 	const (
-		left    = 0x02
 		middle  = 0x20
 		control = 0x11
 	)
@@ -564,18 +581,18 @@ func TestLinksOpenInTheBrowser(t *testing.T) {
 		button, key uintptr
 		expected    string
 	}{
-		{`<a href="OUTSIDE/link">`, left, 0, "/link in the browser"},
-		{`<a href="OUTSIDE/new-window" target="_blank">`, left, 0, "/new-window in the browser"},
+		{`<a href="OUTSIDE/link">`, leftButton, 0, "/link in the browser"},
+		{`<a href="OUTSIDE/new-window" target="_blank">`, leftButton, 0, "/new-window in the browser"},
 		{`<a href="OUTSIDE/middle-button">`, middle, 0, "/middle-button in the browser"},
-		{`<a href="OUTSIDE/control">`, left, control, "/control in the browser"},
-		{`<a onclick="window.open('OUTSIDE/open')">`, left, 0, "/open in the browser"},
-		{`<a onclick="location = 'OUTSIDE/location'">`, left, 0, "/location in the browser"},
-		{`<a href="OUTSIDE/stray-percent#100%" target="_blank">`, left, 0, "/stray-percent in the browser"},
-		{`<a href="https://chat.whatsapp.com/invite" target="_blank">`, left, 0, "chat.whatsapp.com/invite in the app"},
+		{`<a href="OUTSIDE/control">`, leftButton, control, "/control in the browser"},
+		{`<a onclick="window.open('OUTSIDE/open')">`, leftButton, 0, "/open in the browser"},
+		{`<a onclick="location = 'OUTSIDE/location'">`, leftButton, 0, "/location in the browser"},
+		{`<a href="OUTSIDE/stray-percent#100%" target="_blank">`, leftButton, 0, "/stray-percent in the browser"},
+		{`<a href="https://chat.whatsapp.com/invite" target="_blank">`, leftButton, 0, "chat.whatsapp.com/invite in the app"},
 	} {
 		show(link.html)
 		click(t, link.button, link.key)
-		opens(link.expected)
+		opened.next(t, link.expected)
 	}
 
 	// A frame, such as a video of another site that plays in the chat. It has what
@@ -583,8 +600,8 @@ func TestLinksOpenInTheBrowser(t *testing.T) {
 	for _, host := range []string{"elsewhere.example", "web.whatsapp.com"} {
 		show(`<iframe src="https://` + host + `/frame?` + url.QueryEscape(
 			`<script>fetch('/' + Notification.name); window.open('OUTSIDE/popup');</script><a href="OUTSIDE/frame" target="_blank">`) + `">`)
-		opens(host + "/Notification in the app")
-		click(t, left, 0)
-		opens("/frame in the browser")
+		opened.next(t, host+"/Notification in the app")
+		click(t, leftButton, 0)
+		opened.next(t, "/frame in the browser")
 	}
 }
